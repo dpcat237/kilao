@@ -1,0 +1,12 @@
+# Cloud image overlay for the Knative functions (task 18, R18.3). Layered OVER chart defaults by
+# deploy/helmfile-cloud.yaml; chart unchanged.
+#
+# NOTE (documented limitation): the functions chart HARDCODES `imagePullPolicy: IfNotPresent` on the
+# two always-on Deployments (order-bridge, echo-alwayson) — it is NOT a Helm value, and R18.3 forbids
+# editing the chart. That is safe here because cloud uses IMMUTABLE, unique image tags (ECR
+# image_tag_mutability=IMMUTABLE / Artifact Registry), and Knative ksvc resolves tags to digests. So
+# only the image references are overridden below — pullPolicy is intentionally left alone.
+images:
+  echo: REGISTRY_PLACEHOLDER/kilao/echo:REPLACE_WITH_IMMUTABLE_TAG
+  orderBridge: REGISTRY_PLACEHOLDER/kilao/order-bridge:REPLACE_WITH_IMMUTABLE_TAG
+  orderReceipt: REGISTRY_PLACEHOLDER/kilao/order-receipt:REPLACE_WITH_IMMUTABLE_TAG

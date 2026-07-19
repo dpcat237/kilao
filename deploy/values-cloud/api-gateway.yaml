@@ -1,0 +1,8 @@
+# Cloud image overlay for api-gateway (task 18, R18.3). Layered OVER the chart defaults by
+# deploy/helmfile-cloud.yaml — the chart itself is unchanged. Set the registry + immutable tag
+# before a cloud deploy (see docs/runbooks/04-cloud-graduation.md); e.g.
+#   <account>.dkr.ecr.<region>.amazonaws.com  or  <region>-docker.pkg.dev/<project>/kilao
+image:
+  repository: REGISTRY_PLACEHOLDER/kilao/api-gateway
+  tag: REPLACE_WITH_IMMUTABLE_TAG
+  pullPolicy: Always

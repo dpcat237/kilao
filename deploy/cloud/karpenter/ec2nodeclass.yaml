@@ -1,0 +1,19 @@
+# EC2NodeClass (task 18, R18.4) — the AWS-specific node template Karpenter uses on EKS. This is the
+# cloud swap of the local KWOKNodeClass (deploy/karpenter-kwok/nodepool.yaml) behind the same NodePool
+# seam. Set the node role from `terraform -chdir=terraform/eks output -raw karpenter_node_iam_role_name`.
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: default
+spec:
+  amiFamily: AL2023
+  role: REPLACE_WITH_karpenter_node_iam_role_name
+  amiSelectorTerms:
+    - alias: al2023@latest
+  # Discover the Terraform-tagged subnets + node security group (tag set in terraform/eks/main.tf).
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: kilao
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: kilao

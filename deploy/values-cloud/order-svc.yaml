@@ -1,0 +1,7 @@
+# Cloud image overlay for order-svc (task 18, R18.3). Layered OVER chart defaults by
+# deploy/helmfile-cloud.yaml; chart unchanged. Set registry + immutable tag before a cloud deploy
+# (see docs/runbooks/04-cloud-graduation.md).
+image:
+  repository: REGISTRY_PLACEHOLDER/kilao/order-svc
+  tag: REPLACE_WITH_IMMUTABLE_TAG
+  pullPolicy: Always
