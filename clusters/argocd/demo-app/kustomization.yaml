@@ -1,0 +1,6 @@
+# Kustomization listing the demo-app manifests ArgoCD reconciles from this path.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml

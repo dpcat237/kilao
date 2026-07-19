@@ -1,0 +1,44 @@
+# Dedicated ArgoCD-owned demo app (task 15, R2/R3). ArgoCD reconciles these
+# plain manifests from the public GitHub remote; a manual `kubectl scale` of this
+# Deployment is auto-reverted by selfHeal back to the Git-declared replica count.
+# This is NOT a Helmfile release — ArgoCD owns it exclusively.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-app
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: demo-app
+    app.kubernetes.io/instance: demo-app
+    app.kubernetes.io/version: "3.10"
+    app.kubernetes.io/component: gitops-demo
+    app.kubernetes.io/part-of: kilao
+    app.kubernetes.io/managed-by: argocd
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: demo-app
+      app.kubernetes.io/instance: demo-app
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: demo-app
+        app.kubernetes.io/instance: demo-app
+        app.kubernetes.io/version: "3.10"
+        app.kubernetes.io/component: gitops-demo
+        app.kubernetes.io/part-of: kilao
+        app.kubernetes.io/managed-by: argocd
+    spec:
+      containers:
+        - name: pause
+          # Pinned public image (no :latest); tiny, no egress needed at runtime.
+          image: registry.k8s.io/pause:3.10
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi

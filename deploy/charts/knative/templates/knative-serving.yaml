@@ -1,0 +1,26 @@
+# Serving with Kourier as the networking layer. Kourier needs BOTH the ingress
+# toggle AND the network.ingress-class selection — enabling the addon alone does
+# not make Serving route through it. The deployment.registries-skipping-tag-
+# resolving override lets kind-loaded dev.local/* images deploy (R2 scale-from-
+# zero) without a registry digest lookup.
+apiVersion: operator.knative.dev/v1beta1
+kind: KnativeServing
+metadata:
+  name: knative-serving
+  namespace: knative-serving
+  labels:
+    app.kubernetes.io/part-of: kilao
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  version: {{ .Values.serving.version | quote }}
+  ingress:
+    kourier:
+      enabled: true
+  config:
+    network:
+      ingress-class: "kourier.ingress.networking.knative.dev"
+    deployment:
+      registries-skipping-tag-resolving: {{ .Values.registriesSkippingTagResolving | quote }}
+    domain:
+      # Magic-DNS suffix so routes are externally reachable (not cluster-local).
+      {{ .Values.domain | quote }}: ""

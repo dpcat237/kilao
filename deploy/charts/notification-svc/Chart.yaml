@@ -1,0 +1,6 @@
+apiVersion: v2
+name: notification-svc
+description: kilao notification-svc — core NATS subscriber of order.created (at-most-once)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

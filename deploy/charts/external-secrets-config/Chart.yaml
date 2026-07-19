@@ -1,0 +1,6 @@
+apiVersion: v2
+name: external-secrets-config
+description: kilao external-secrets-config — a Kubernetes-provider SecretStore + ExternalSecret (external-secrets.io/v1) that syncs a source Secret into a target Secret api-gateway consumes (task 15)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

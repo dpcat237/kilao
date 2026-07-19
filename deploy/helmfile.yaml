@@ -1,0 +1,364 @@
+# Single source of truth for every platform Helm release.
+# Task 4: metrics-server. Task 5: the observability core (LGTM + Jaeger).
+# Apply with `make platform` (helmfile apply). Chart versions are pinned (no :latest).
+
+repositories:
+  - name: metrics-server
+    url: https://kubernetes-sigs.github.io/metrics-server/
+  - name: prometheus-community
+    url: https://prometheus-community.github.io/helm-charts
+  - name: open-telemetry
+    url: https://open-telemetry.github.io/opentelemetry-helm-charts
+  - name: jaegertracing
+    url: https://jaegertracing.github.io/helm-charts
+  - name: grafana
+    url: https://grafana.github.io/helm-charts
+  - name: nats
+    url: https://nats-io.github.io/k8s/helm/charts/
+  - name: cnpg
+    url: https://cloudnative-pg.github.io/charts
+  - name: groundhog2k
+    url: https://groundhog2k.github.io/helm-charts/
+  - name: traefik
+    url: https://traefik.github.io/charts
+  - name: opencost
+    url: https://opencost.github.io/opencost-helm-chart
+  - name: fairwinds-stable
+    url: https://charts.fairwinds.com/stable
+  - name: descheduler
+    url: https://kubernetes-sigs.github.io/descheduler/
+  - name: kedacore
+    url: https://kedacore.github.io/charts
+  - name: knative-operator
+    url: https://knative.github.io/operator
+  - name: argo
+    url: https://argoproj.github.io/argo-helm
+  - name: external-secrets
+    url: https://charts.external-secrets.io
+
+releases:
+  - name: metrics-server
+    namespace: kube-system
+    chart: metrics-server/metrics-server
+    version: 3.12.2
+    values:
+      - values/metrics-server.yaml
+
+  # --- Observability core (task 5), namespace: observability ---
+
+  - name: kube-prometheus-stack
+    namespace: observability
+    createNamespace: true
+    chart: prometheus-community/kube-prometheus-stack
+    version: 87.17.0
+    values:
+      - values/kube-prometheus-stack.yaml
+    hooks:
+      # Provision the system-health dashboard as code (Grafana sidecar auto-loads it).
+      - events: [postsync]
+        command: kubectl
+        args: [apply, -n, observability, -f, dashboards/system-health-configmap.yaml]
+
+  - name: jaeger
+    namespace: observability
+    createNamespace: true
+    chart: jaegertracing/jaeger
+    version: 4.11.1
+    values:
+      - values/jaeger.yaml
+
+  - name: loki
+    namespace: observability
+    createNamespace: true
+    chart: grafana/loki
+    version: 7.1.0
+    values:
+      - values/loki.yaml
+
+  - name: opentelemetry-collector
+    namespace: observability
+    createNamespace: true
+    chart: open-telemetry/opentelemetry-collector
+    version: 0.165.0
+    needs:
+      - observability/kube-prometheus-stack
+      - observability/jaeger
+      - observability/loki
+    values:
+      - values/opentelemetry-collector.yaml
+
+  - name: alloy
+    namespace: observability
+    createNamespace: true
+    chart: grafana/alloy
+    version: 1.10.1
+    needs:
+      - observability/loki
+    values:
+      - values/alloy.yaml
+
+  # --- Cost visibility (task 10), namespace: observability ---
+  # OpenCost reads the existing kube-prometheus-stack Prometheus (no 2nd Prometheus)
+  # and exposes cost metrics back via a ServiceMonitor. Synthetic unit prices only.
+  - name: opencost
+    namespace: observability
+    createNamespace: true
+    chart: opencost/opencost
+    version: 2.5.27
+    needs:
+      - observability/kube-prometheus-stack
+    values:
+      - values/opencost.yaml
+    hooks:
+      # Ship the cost dashboard WITH OpenCost so it applies whenever OpenCost is
+      # (re)synced — not only on a fresh kube-prometheus-stack install. Grafana's
+      # sidecar auto-loads the grafana_dashboard ConfigMap.
+      - events: [postsync]
+        command: kubectl
+        args: [apply, -n, observability, -f, dashboards/opencost-cost-configmap.yaml]
+
+  # --- Rightsizing (task 11) ---
+  # VPA in RECOMMENDER-ONLY mode (never mutates) + Goldilocks dashboard over its
+  # recommendations. KRR (Prometheus-based CLI) + the in-place-resize demo live in
+  # scripts/. The kilao namespace is opted into Goldilocks via a postsync hook.
+  - name: vpa
+    namespace: vpa
+    createNamespace: true
+    chart: fairwinds-stable/vpa
+    version: 4.12.3
+    values:
+      - values/vpa.yaml
+
+  - name: goldilocks
+    namespace: goldilocks
+    createNamespace: true
+    chart: fairwinds-stable/goldilocks
+    version: 10.4.1
+    needs:
+      - vpa/vpa
+    values:
+      - values/goldilocks.yaml
+    hooks:
+      # Opt the app namespace into Goldilocks so it generates VPA recommendations
+      # for the task-6 workloads (R2). Hook on THIS release so it fires whenever
+      # goldilocks is (re)synced.
+      - events: [postsync]
+        command: kubectl
+        args: [label, namespace, kilao, goldilocks.fairwinds.com/enabled=true, --overwrite]
+
+  # Descheduler (task 12): HighNodeUtilization re-pack, on-demand via `make
+  # descheduler-run` (suspended CronJob). Karpenter's kwok provider is NOT here —
+  # it's a source-build dev harness (scripts/karpenter-kwok.sh).
+  - name: descheduler
+    namespace: kube-system
+    chart: descheduler/descheduler
+    version: 0.36.0
+    values:
+      - values/descheduler.yaml
+
+  # KEDA (task 13): event-driven autoscaler. Owns the HPA it creates for the
+  # inventory-svc ScaledObject (scale-to-zero on an empty JetStream queue). The
+  # ScaledObject CR itself is a separate release (inventory-scaledobject) so it
+  # can `needs:` both these CRDs and the target Deployment.
+  - name: keda
+    namespace: keda
+    createNamespace: true
+    chart: kedacore/keda
+    version: 2.20.1
+    values:
+      - values/keda.yaml
+
+  # --- Serverless: Knative Serving + Eventing (task 14) ---
+  # Installed via the Knative Operator: the operator chart is a real Helm release;
+  # the KnativeServing (Kourier) + KnativeEventing CRs live in a thin local chart
+  # that `needs:` the operator. The Serving CR skips tag-resolution for dev.local/*
+  # so kind-loaded function images deploy and scale from zero.
+  - name: knative-operator
+    namespace: knative-operator
+    createNamespace: true
+    chart: knative-operator/knative-operator
+    version: 1.22.3
+
+  - name: knative
+    namespace: knative-operator
+    chart: charts/knative
+    needs:
+      - knative-operator/knative-operator
+
+  # --- NATS broker (task 7), namespace: kilao ---
+  # JetStream enabled (file storage) so inventory-svc's durable consumer can
+  # replay; core NATS serves notification-svc's at-most-once subscription.
+
+  - name: nats
+    namespace: kilao
+    createNamespace: true
+    chart: nats/nats
+    version: 2.14.2
+    values:
+      - values/nats.yaml
+
+  # --- Data stores (task 8) ---
+  # CloudNativePG operator (installs the Cluster CRD + controller), the order-db
+  # Cluster CR (a thin local chart; CNPG auto-creates the order-db-app Secret),
+  # and Redis for the cache-aside read path.
+
+  - name: cloudnative-pg
+    namespace: cnpg-system
+    createNamespace: true
+    chart: cnpg/cloudnative-pg
+    version: 0.29.0
+
+  - name: order-db
+    namespace: kilao
+    createNamespace: true
+    chart: charts/order-db
+    needs:
+      - cnpg-system/cloudnative-pg
+
+  - name: redis
+    namespace: kilao
+    createNamespace: true
+    chart: groundhog2k/redis
+    version: 2.4.0
+    values:
+      - values/redis.yaml
+
+  # --- Application services (task 6/7), namespace: kilao ---
+  # Images are built + kind-loaded by `make deploy` (fixed :dev tags,
+  # imagePullPolicy IfNotPresent) — not pulled from a registry.
+
+  - name: payment-svc
+    namespace: kilao
+    createNamespace: true
+    chart: charts/payment-svc
+
+  - name: order-svc
+    namespace: kilao
+    createNamespace: true
+    chart: charts/order-svc
+    needs:
+      - kilao/payment-svc
+      - kilao/nats
+      - kilao/order-db
+      - kilao/redis
+
+  - name: inventory-svc
+    namespace: kilao
+    createNamespace: true
+    chart: charts/inventory-svc
+    needs:
+      - kilao/nats
+
+  # KEDA ScaledObject for inventory-svc (task 13) — its own release so it can
+  # order after both the KEDA CRDs and the target Deployment. inventory-svc must
+  # start once (creates the ORDERS stream + durable consumer) before/while KEDA
+  # scales it to zero; the durable then persists (file storage) across 0 replicas.
+  - name: inventory-scaledobject
+    namespace: kilao
+    createNamespace: true
+    chart: charts/inventory-scaledobject
+    needs:
+      - keda/keda
+      - kilao/inventory-svc
+
+  - name: notification-svc
+    namespace: kilao
+    createNamespace: true
+    chart: charts/notification-svc
+    needs:
+      - kilao/nats
+
+  - name: api-gateway
+    namespace: kilao
+    createNamespace: true
+    chart: charts/api-gateway
+    needs:
+      - kilao/order-svc
+
+  # --- Ingress + local LoadBalancer (task 9) ---
+  # Traefik terminates both the classic Ingress API and the Gateway API on one
+  # controller; cloud-provider-kind (run via `make lb`) gives its LoadBalancer
+  # Service a real external IP locally. The Gateway API CRDs are vendored
+  # (pinned) because the Traefik chart no longer ships them — they must exist
+  # before Traefik starts with the kubernetesGateway provider enabled.
+
+  - name: gateway-api-crds
+    namespace: kilao
+    createNamespace: true
+    chart: charts/gateway-api-crds
+
+  - name: traefik
+    namespace: traefik
+    createNamespace: true
+    chart: traefik/traefik
+    version: 41.0.2
+    needs:
+      - kilao/gateway-api-crds
+    values:
+      - values/traefik.yaml
+
+  # Ingress + Gateway API routes to api-gateway (both target api-gateway:8080).
+  # Separate named manifests live in the edge-routes local chart.
+  - name: edge-routes
+    namespace: kilao
+    createNamespace: true
+    chart: charts/edge-routes
+    needs:
+      - traefik/traefik
+      - kilao/api-gateway
+
+  # --- Serverless functions (task 14), namespace: kilao ---
+  # The echo REST ksvc (+ its always-on cost-contrast twin), the order-receipt
+  # event sink ksvc + its Broker/Trigger, and the always-on order-bridge that
+  # forwards order.created (NATS) into the Broker as a CloudEvent. Function images
+  # are dev.local/* (kind-loaded). Needs the Knative CRs (Serving+Eventing) and NATS.
+  - name: functions
+    namespace: kilao
+    createNamespace: true
+    chart: charts/functions
+    needs:
+      - knative-operator/knative
+      - kilao/nats
+
+  # --- GitOps: ArgoCD (task 15), namespace: argocd ---
+  # ArgoCD reconciles ONLY the dedicated demo app under clusters/argocd/demo-app
+  # from the public GitHub remote (never a Helmfile-managed resource — avoids a
+  # reconcile-fight). The demo app is NOT a Helmfile release; it is ArgoCD-owned.
+  - name: argo-cd
+    namespace: argocd
+    createNamespace: true
+    chart: argo/argo-cd
+    version: 10.1.4
+
+  # The ArgoCD Application CR (thin local chart) that points at the public repo.
+  - name: argocd-apps
+    namespace: argocd
+    chart: charts/argocd-apps
+    needs:
+      - argocd/argo-cd
+
+  # --- Secrets: External Secrets Operator (task 15) ---
+  # ESO (ns external-secrets) syncs a K8s-provider SecretStore's source Secret
+  # into a target Secret api-gateway consumes. Installs its CRDs by default.
+  - name: external-secrets
+    namespace: external-secrets
+    createNamespace: true
+    chart: external-secrets/external-secrets
+    version: 2.8.0
+
+  # SecretStore + ExternalSecret + source placeholder + SA/RBAC (ns kilao).
+  # `needs:` orders this after the ESO *release*, but a deployed release does not
+  # mean the validating webhook is admitting yet — applying the SecretStore/
+  # ExternalSecret CRs before the webhook serves fails with "connection refused".
+  # The presync hook blocks until the webhook Deployment is Available so a cold
+  # `make platform` is deterministic.
+  - name: external-secrets-config
+    namespace: kilao
+    createNamespace: true
+    chart: charts/external-secrets-config
+    needs:
+      - external-secrets/external-secrets
+    hooks:
+      - events: [presync]
+        command: kubectl
+        args: [wait, --for=condition=Available, --timeout=180s, -n, external-secrets, deployment/external-secrets-webhook]

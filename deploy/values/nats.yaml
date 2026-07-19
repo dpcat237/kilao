@@ -1,0 +1,40 @@
+# NATS with JetStream enabled — the broker for the async order.created fan-out
+# (task 7). Learning-scale: single server, file storage, small resources.
+config:
+  jetstream:
+    enabled: true
+    fileStore:
+      enabled: true
+      pvc:
+        enabled: true
+        size: 1Gi
+  cluster:
+    enabled: false
+
+# Single server (no clustering) for the local learning stack.
+statefulSet:
+  replicas: 1
+
+# Keep the NATS container footprint small on kind.
+container:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# The reloader/config sidecar is unnecessary at this scale.
+reloader:
+  enabled: false
+
+# Expose the HTTP monitoring endpoint (8222) on the main `nats` Service. The
+# monitor listener is enabled in-pod by default, but the chart only puts 8222 on
+# the headless Service — KEDA's nats-jetstream scaler (task 13) polls
+# nats.kilao.svc:8222 (/jsz) for the inventory-svc consumer lag, so it must be on
+# the regular Service too.
+service:
+  ports:
+    monitor:
+      enabled: true

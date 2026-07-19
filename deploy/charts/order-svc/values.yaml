@@ -1,0 +1,35 @@
+image:
+  repository: kilao/order-svc
+  tag: dev
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  port: 9091
+
+config:
+  serverPort: 9091
+  otelEndpoint: opentelemetry-collector.observability.svc.cluster.local:4317
+  paymentSvcAddr: payment-svc:9092
+  natsURL: nats://nats.kilao.svc.cluster.local:4222
+  redisAddr: redis.kilao.svc.cluster.local:6379
+  cacheTTL: 5m
+  # Injected-fault toggle for the task-15 resilience demo. Disabled by default so
+  # normal E2E flows are unchanged; enabled at demo time to trip the gateway breaker.
+  fault:
+    enabled: false
+    mode: error
+    delay: 5s
+
+# APP_DB_DSN is sourced from the CloudNativePG-managed Secret (key: uri).
+# No DB credentials live in this chart (R7).
+dbSecretName: order-db-app
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi

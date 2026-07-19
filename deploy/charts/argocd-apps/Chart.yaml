@@ -1,0 +1,6 @@
+apiVersion: v2
+name: argocd-apps
+description: kilao argocd-apps — the ArgoCD Application CR that reconciles the dedicated demo app from the public GitHub remote (task 15)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

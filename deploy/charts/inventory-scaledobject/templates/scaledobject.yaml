@@ -1,0 +1,28 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: inventory-svc
+  labels:
+    app.kubernetes.io/name: inventory-scaledobject
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+    app.kubernetes.io/component: autoscaling
+    app.kubernetes.io/part-of: kilao
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  scaleTargetRef:
+    name: {{ .Values.target }}
+  minReplicaCount: {{ .Values.minReplicaCount }}
+  maxReplicaCount: {{ .Values.maxReplicaCount }}
+  pollingInterval: {{ .Values.pollingInterval }}
+  cooldownPeriod: {{ .Values.cooldownPeriod }}
+  triggers:
+    - type: nats-jetstream
+      metadata:
+        natsServerMonitoringEndpoint: {{ .Values.nats.monitoringEndpoint | quote }}
+        account: {{ .Values.nats.account | quote }}
+        stream: {{ .Values.nats.stream | quote }}
+        consumer: {{ .Values.nats.consumer | quote }}
+        lagThreshold: {{ .Values.nats.lagThreshold | quote }}
+        activationLagThreshold: {{ .Values.nats.activationLagThreshold | quote }}
+        useHttps: {{ .Values.nats.useHttps | quote }}

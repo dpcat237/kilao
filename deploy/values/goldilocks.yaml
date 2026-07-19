@@ -1,0 +1,27 @@
+# Goldilocks (task 11): a dashboard over VPA recommendations. Uses the
+# separately-installed VPA (vpa.enabled: false — don't double-install the CRD +
+# controller). The Goldilocks controller creates updateMode:Off VPA objects for
+# namespaces labelled goldilocks.fairwinds.com/enabled=true (the kilao namespace
+# is labelled by a postsync hook on this release).
+vpa:
+  enabled: false
+
+controller:
+  enabled: true
+  resources:
+    requests:
+      cpu: 15m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+dashboard:
+  enabled: true
+  resources:
+    requests:
+      cpu: 15m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi

@@ -1,0 +1,24 @@
+image:
+  repository: kilao/inventory-svc
+  tag: dev
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  port: 8081
+
+config:
+  serverPort: 8081
+  otelEndpoint: opentelemetry-collector.observability.svc.cluster.local:4317
+  natsURL: nats://nats.kilao.svc.cluster.local:4222
+  jetStreamStream: ORDERS
+  jetStreamConsumer: inventory-svc
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi

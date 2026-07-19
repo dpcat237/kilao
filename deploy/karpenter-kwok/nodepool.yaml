@@ -1,0 +1,52 @@
+# Karpenter NodePool + kwok NodeClass (task 12). The REAL Karpenter controller
+# runs its genuine provisioning/consolidation/bin-packing logic against these
+# KWOK-simulated nodes. Applied by scripts/karpenter-kwok.sh (make karpenter-kwok).
+#
+# NOTE: karpenter.kwok.sh/* instance types + labels are NON-PORTABLE (fake). Cloud
+# graduation (task 18) swaps the provider (kwok -> AWS) behind this same NodePool.
+---
+apiVersion: karpenter.kwok.sh/v1alpha1
+kind: KWOKNodeClass
+metadata:
+  name: default
+  labels:
+    app.kubernetes.io/name: karpenter-kwok-nodeclass
+    app.kubernetes.io/component: node-optimization
+    app.kubernetes.io/part-of: kilao
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: default
+  labels:
+    app.kubernetes.io/name: karpenter-kwok-nodepool
+    app.kubernetes.io/component: node-optimization
+    app.kubernetes.io/part-of: kilao
+spec:
+  template:
+    spec:
+      # v1 uses `group` (not apiGroup) on nodeClassRef.
+      nodeClassRef:
+        name: default
+        kind: KWOKNodeClass
+        group: karpenter.kwok.sh
+      # Standard, portable requirement keys (the lesson). The non-portable
+      # karpenter.kwok.sh/* labels are documented in docs/node-optimization.md.
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["arm64", "amd64"]
+        - key: kubernetes.io/os
+          operator: In
+          values: ["linux"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand", "spot"]
+      expireAfter: 720h
+  # Modest limits so the demo stays fast and the real workloads keep real-node capacity.
+  limits:
+    cpu: "20"
+    memory: 40Gi
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 10s

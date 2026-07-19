@@ -1,0 +1,50 @@
+# Traefik (task 9): one ingress controller terminating BOTH the classic Ingress
+# API and the Gateway API, behind a LoadBalancer Service (external IP via
+# cloud-provider-kind, run with `make lb`).
+
+deployment:
+  replicas: 1
+
+# Classic Ingress path — chart creates IngressClass "traefik".
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+
+# Gateway API path — enable the provider so Traefik serves Gateway/HTTPRoute and
+# creates GatewayClass "traefik". We author our own Gateway in the edge-routes
+# chart (the R4 learning exercise), so the chart's default Gateway is disabled.
+# NOTE: the chart's gatewayClass guard needs only gatewayClass.enabled +
+# providers.kubernetesGateway.enabled (not gateway.enabled) — verified by the
+# Step-2 helm template check below.
+providers:
+  kubernetesGateway:
+    enabled: true
+gateway:
+  enabled: false
+gatewayClass:
+  enabled: true
+
+# R6 — participate in the distributed trace: export spans to the shared OTel
+# Collector over gRPC. insecure=true because the in-cluster collector listens on
+# plaintext 4317, the same endpoint the Go services already target.
+tracing:
+  otlp:
+    enabled: true
+    grpc:
+      enabled: true
+      endpoint: opentelemetry-collector.observability:4317
+      insecure: true
+
+# LoadBalancer so cloud-provider-kind can assign a real external IP on kind.
+service:
+  spec:
+    type: LoadBalancer
+
+# Learning-scale: single replica, explicit requests/limits (R7).
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 300m
+    memory: 192Mi

@@ -1,0 +1,14 @@
+# The default Knative Eventing Broker (MTChannelBasedBroker + InMemoryChannel —
+# non-durable, best-effort; the R7 durability trade-off). No brokerClass
+# annotation => the cluster default class is used.
+apiVersion: eventing.knative.dev/v1
+kind: Broker
+metadata:
+  name: {{ .Values.broker.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.broker.name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: eventing-broker
+    app.kubernetes.io/part-of: kilao
+    app.kubernetes.io/managed-by: {{ .Release.Service }}

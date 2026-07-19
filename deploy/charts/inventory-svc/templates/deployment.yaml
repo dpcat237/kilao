@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-svc
+  labels:
+    {{- include "inventory-svc.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "inventory-svc.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "inventory-svc.labels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: inventory-svc
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.config.serverPort }}
+          env:
+            - name: APP_SERVER_PORT
+              value: {{ .Values.config.serverPort | quote }}
+            - name: APP_OTEL_ENDPOINT
+              value: {{ .Values.config.otelEndpoint | quote }}
+            - name: APP_NATS_URL
+              value: {{ .Values.config.natsURL | quote }}
+            - name: APP_JET_STREAM_STREAM
+              value: {{ .Values.config.jetStreamStream | quote }}
+            - name: APP_JET_STREAM_CONSUMER
+              value: {{ .Values.config.jetStreamConsumer | quote }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

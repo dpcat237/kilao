@@ -1,0 +1,6 @@
+apiVersion: v2
+name: knative
+description: kilao Knative install — KnativeServing (Kourier) + KnativeEventing CRs reconciled by the Knative Operator (task 14)
+type: application
+version: 0.1.0
+appVersion: "1.22.1"

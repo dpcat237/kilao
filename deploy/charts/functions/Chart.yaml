@@ -1,0 +1,6 @@
+apiVersion: v2
+name: functions
+description: kilao serverless functions (task 14) — Knative Serving ksvcs (echo, order-receipt), the Eventing Broker + Trigger, the NATS->Broker bridge, and the always-on cost-contrast twin
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

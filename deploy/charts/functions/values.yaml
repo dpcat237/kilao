@@ -1,0 +1,23 @@
+# Shared config for the serverless functions. Images are kind-loaded dev.local/*
+# tags (Knative skips tag->digest resolution for them). All workloads deploy into
+# the release namespace (kilao), co-located with NATS and the Broker.
+otelEndpoint: opentelemetry-collector.observability.svc.cluster.local:4317
+natsURL: nats://nats.kilao.svc.cluster.local:4222
+
+broker:
+  name: kilao-events
+
+images:
+  echo: dev.local/echo:dev
+  orderBridge: dev.local/order-bridge:dev
+  orderReceipt: dev.local/order-receipt:dev
+
+# Resource requests/limits applied to the always-on Deployments (order-bridge and
+# the echo cost-contrast twin). Knative manages the ksvc autoscaling itself.
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi

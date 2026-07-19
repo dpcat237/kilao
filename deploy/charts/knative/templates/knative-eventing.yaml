@@ -1,0 +1,12 @@
+# Eventing pinned; brings the default MTChannelBasedBroker + InMemoryChannel
+# machinery (non-durable — the R7 durability trade-off, documented in the runbook).
+apiVersion: operator.knative.dev/v1beta1
+kind: KnativeEventing
+metadata:
+  name: knative-eventing
+  namespace: knative-eventing
+  labels:
+    app.kubernetes.io/part-of: kilao
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  version: {{ .Values.eventing.version | quote }}

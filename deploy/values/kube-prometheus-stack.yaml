@@ -1,0 +1,52 @@
+# Laptop-sized kube-prometheus-stack. Single replicas, short retention, small requests.
+# Grafana gets Loki + Jaeger datasources provisioned as code; the sidecar auto-loads
+# dashboards from ConfigMaps labelled grafana_dashboard across namespaces.
+
+prometheus:
+  prometheusSpec:
+    retention: 6h
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits: { memory: 900Mi }
+    # Discover ServiceMonitors/PodMonitors in all namespaces.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    # Static scrape of the OTel Collector's exported metrics (:8889) — no CRD needed.
+    additionalScrapeConfigs:
+      - job_name: otel-collector
+        static_configs:
+          - targets: ["opentelemetry-collector.observability.svc.cluster.local:8889"]
+
+alertmanager:
+  alertmanagerSpec:
+    replicas: 1
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 10m, memory: 24Mi }
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+
+grafana:
+  adminPassword: admin          # local learning cluster only — not a secret
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+  sidecar:
+    dashboards:
+      enabled: true
+      searchNamespace: ALL
+      label: grafana_dashboard
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      access: proxy
+      url: http://loki-gateway.observability.svc.cluster.local
+    - name: Jaeger
+      type: jaeger
+      access: proxy
+      url: http://jaeger.observability.svc.cluster.local:16686

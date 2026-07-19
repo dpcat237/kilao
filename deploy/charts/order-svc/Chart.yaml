@@ -1,0 +1,6 @@
+apiVersion: v2
+name: order-svc
+description: kilao order-svc — gRPC order service that charges via payment-svc
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

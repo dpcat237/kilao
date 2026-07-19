@@ -1,0 +1,83 @@
+# golangci-lint v2 config (shared across all service modules).
+# Run via `make lint` (which iterates services/*/go.mod).
+version: "2"
+
+linters:
+  default: standard   # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose       # HTTP/response bodies must be closed
+    - depguard        # dependency governance + feature isolation
+    - errorlint       # correct error wrapping / errors.Is|As usage
+    - misspell        # spelling
+  settings:
+    depguard:
+      rules:
+        # Ban deprecated / discouraged packages everywhere (see conventions.md).
+        all:
+          deny:
+            - pkg: io/ioutil
+              desc: deprecated since Go 1.16 — use io and os
+            - pkg: github.com/pkg/errors
+              desc: use stdlib fmt.Errorf with %w
+            - pkg: golang.org/x/net/context
+              desc: use the stdlib context package
+        # Feature isolation: platform packages must stay feature-agnostic, and
+        # sibling features must never import each other. Only cmd/server may
+        # import features (it is not covered by these files: globs). One rule
+        # per module — go.work runs golangci-lint per module, but scoping by the
+        # module import path keeps every rule inert outside its own module.
+        api-gateway-platform-no-features:
+          files: ["**/services/api-gateway/internal/platform/**"]
+          deny:
+            - pkg: github.com/dpcat237/kilao/services/api-gateway/internal/feature
+              desc: platform must not import feature packages
+        api-gateway-feature-isolation:
+          files: ["**/services/api-gateway/internal/feature/**"]
+          deny:
+            - pkg: github.com/dpcat237/kilao/services/api-gateway/internal/platform
+              desc: features must not import platform packages
+        order-svc-platform-no-features:
+          files: ["**/services/order-svc/internal/platform/**"]
+          deny:
+            - pkg: github.com/dpcat237/kilao/services/order-svc/internal/feature
+              desc: platform must not import feature packages
+        order-svc-feature-isolation:
+          files: ["**/services/order-svc/internal/feature/**"]
+          deny:
+            - pkg: github.com/dpcat237/kilao/services/order-svc/internal/platform
+              desc: features must not import platform packages
+        payment-svc-platform-no-features:
+          files: ["**/services/payment-svc/internal/platform/**"]
+          deny:
+            - pkg: github.com/dpcat237/kilao/services/payment-svc/internal/feature
+              desc: platform must not import feature packages
+        payment-svc-feature-isolation:
+          files: ["**/services/payment-svc/internal/feature/**"]
+          deny:
+            - pkg: github.com/dpcat237/kilao/services/payment-svc/internal/platform
+              desc: features must not import platform packages
+        inventory-svc-platform-no-features:
+          files: ["**/services/inventory-svc/internal/platform/**"]
+          deny:
+            - pkg: github.com/dpcat237/kilao/services/inventory-svc/internal/feature
+              desc: platform must not import feature packages
+        inventory-svc-feature-isolation:
+          files: ["**/services/inventory-svc/internal/feature/**"]
+          deny:
+            - pkg: github.com/dpcat237/kilao/services/inventory-svc/internal/platform
+              desc: features must not import platform packages
+        notification-svc-platform-no-features:
+          files: ["**/services/notification-svc/internal/platform/**"]
+          deny:
+            - pkg: github.com/dpcat237/kilao/services/notification-svc/internal/feature
+              desc: platform must not import feature packages
+        notification-svc-feature-isolation:
+          files: ["**/services/notification-svc/internal/feature/**"]
+          deny:
+            - pkg: github.com/dpcat237/kilao/services/notification-svc/internal/platform
+              desc: features must not import platform packages
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

@@ -1,0 +1,20 @@
+# edge-routes: two external routes to the same api-gateway, one per API surface.
+# The classic Ingress and the Gateway API HTTPRoute deliberately use DISTINCT
+# hostnames so the two paths are visibly separate (the R3-vs-R4 lesson).
+
+# The backend both routes target — api-gateway's ClusterIP Service (unchanged).
+backend:
+  service: api-gateway
+  port: 8080
+
+# Classic Ingress API (R3).
+ingressClassName: traefik
+ingressHost: api.kilao.localhost
+
+# Gateway API (R4). gatewayClassName matches the chart-created GatewayClass.
+gatewayClassName: traefik
+gatewayHost: api-gw.kilao.localhost
+# Listener port = Traefik's "web" entrypoint port (container 8000), NOT the
+# external port. Traefik binds a Gateway listener to an entrypoint by port;
+# the Service still exposes this as :80 to external clients.
+gatewayListenerPort: 8000

@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-svc
+  labels:
+    {{- include "payment-svc.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "payment-svc.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "payment-svc.labels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: payment-svc
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: grpc
+              containerPort: {{ .Values.config.serverPort }}
+          env:
+            - name: APP_SERVER_PORT
+              value: {{ .Values.config.serverPort | quote }}
+            - name: APP_OTEL_ENDPOINT
+              value: {{ .Values.config.otelEndpoint | quote }}
+          startupProbe:
+            grpc:
+              port: {{ .Values.config.serverPort }}
+            failureThreshold: 30
+            periodSeconds: 2
+          livenessProbe:
+            grpc:
+              port: {{ .Values.config.serverPort }}
+            periodSeconds: 10
+          readinessProbe:
+            grpc:
+              port: {{ .Values.config.serverPort }}
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

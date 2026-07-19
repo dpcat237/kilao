@@ -1,0 +1,24 @@
+# External Secrets Operator wiring for the Kubernetes provider (task 15, R4/R5).
+# No real secret value lives here. The source Secret ships with a committed
+# PLACEHOLDER; the real value is set at demo time via kubectl (see docs/tier1-patterns.md).
+
+# The in-cluster namespace the SecretStore reads source Secrets from and where the
+# target Secret + api-gateway live.
+remoteNamespace: kilao
+
+# Names of the source Secret, the SecretStore, the ExternalSecret, and the
+# materialised target Secret api-gateway consumes.
+sourceSecretName: downstream-token-source
+secretStoreName: k8s-store
+externalSecretName: downstream-token
+targetSecretName: downstream-token
+
+# ESO ServiceAccount + its explicit SA-token Secret (K8s >=1.24 does NOT auto-mint one).
+serviceAccountName: eso-reader
+serviceAccountTokenSecretName: eso-reader-token
+
+# Committed PLACEHOLDER only — never a real secret. Overwritten at demo time.
+sourceTokenPlaceholder: "PLACEHOLDER-set-at-demo-time"
+
+# How often ESO reconciles the target Secret from the source.
+refreshInterval: 30s

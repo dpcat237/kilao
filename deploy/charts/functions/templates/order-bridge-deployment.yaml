@@ -1,0 +1,56 @@
+# order-bridge: the always-on NATS->Broker adapter. It must stay subscribed to
+# NATS, so it is a plain Deployment (not a scale-to-zero ksvc). It POSTs each
+# order.created CloudEvent to the Broker ingress in this namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-bridge
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: order-bridge
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: eventing-source
+    app.kubernetes.io/part-of: kilao
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: order-bridge
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: order-bridge
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: order-bridge
+          image: {{ .Values.images.orderBridge }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8082
+          env:
+            - name: APP_SERVER_PORT
+              value: "8082"
+            - name: APP_OTEL_ENDPOINT
+              value: {{ .Values.otelEndpoint | quote }}
+            - name: APP_NATS_URL
+              value: {{ .Values.natsURL | quote }}
+            - name: APP_BROKER_URL
+              value: "http://broker-ingress.knative-eventing.svc.cluster.local/{{ .Release.Namespace }}/{{ .Values.broker.name }}"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

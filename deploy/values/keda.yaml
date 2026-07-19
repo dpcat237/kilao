@@ -1,0 +1,26 @@
+# KEDA (task 13): event-driven autoscaling. Drives the inventory-svc ScaledObject
+# (scale-to-zero on an empty NATS JetStream queue). Learning-scale footprint —
+# the chart defaults (limits cpu 1 / mem 1000Mi per component) are far larger than
+# a kind laptop needs. Structure: resources.{operator,metricServer,webhooks}.
+resources:
+  operator:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 192Mi
+  metricServer:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 192Mi
+  webhooks:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 192Mi

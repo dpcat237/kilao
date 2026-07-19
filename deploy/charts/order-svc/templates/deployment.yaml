@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-svc
+  labels:
+    {{- include "order-svc.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "order-svc.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "order-svc.labels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: order-svc
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: grpc
+              containerPort: {{ .Values.config.serverPort }}
+          env:
+            - name: APP_SERVER_PORT
+              value: {{ .Values.config.serverPort | quote }}
+            - name: APP_OTEL_ENDPOINT
+              value: {{ .Values.config.otelEndpoint | quote }}
+            - name: APP_PAYMENT_SVC_ADDR
+              value: {{ .Values.config.paymentSvcAddr | quote }}
+            - name: APP_NATS_URL
+              value: {{ .Values.config.natsURL | quote }}
+            - name: APP_REDIS_ADDR
+              value: {{ .Values.config.redisAddr | quote }}
+            - name: APP_CACHE_TTL
+              value: {{ .Values.config.cacheTTL | quote }}
+            # Injected-fault toggle for the resilience demo (task 15, R6/R7).
+            # Disabled by default; flip via `kubectl set env` at demo time.
+            - name: APP_FAULT_ENABLED
+              value: {{ .Values.config.fault.enabled | quote }}
+            - name: APP_FAULT_MODE
+              value: {{ .Values.config.fault.mode | quote }}
+            - name: APP_FAULT_DELAY
+              value: {{ .Values.config.fault.delay | quote }}
+            - name: APP_DB_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.dbSecretName }}
+                  key: uri
+          startupProbe:
+            grpc:
+              port: {{ .Values.config.serverPort }}
+            failureThreshold: 30
+            periodSeconds: 2
+          livenessProbe:
+            grpc:
+              port: {{ .Values.config.serverPort }}
+            periodSeconds: 10
+          readinessProbe:
+            grpc:
+              port: {{ .Values.config.serverPort }}
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

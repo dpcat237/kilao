@@ -1,0 +1,16 @@
+# ArgoCD Application source + destination for the dedicated demo app (task 15).
+
+# The PUBLIC GitHub remote ArgoCD pulls over HTTPS (no repo-credential Secret).
+# MUST be the https:// form — the origin is git@github.com:dpcat237/kilao.git, but
+# the git@/ssh:// form would require an SSH-key repo Secret, defeating the
+# no-credential public-pull design. A URL is not a secret. The `main` branch must
+# already be pushed to this remote before the Application syncs.
+repoURL: https://github.com/dpcat237/kilao.git
+targetRevision: main
+# Repo-relative path to the ArgoCD-owned demo manifests.
+path: clusters/argocd/demo-app
+
+# Where the demo app lands. CreateNamespace=true auto-creates this namespace.
+destination:
+  server: https://kubernetes.default.svc
+  namespace: demo

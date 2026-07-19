@@ -1,0 +1,53 @@
+# OpenCost (task 10): cost visibility over the EXISTING kube-prometheus-stack
+# Prometheus. Read-only observer — never evicts/resizes/scales anything.
+
+opencost:
+  prometheus:
+    # Reuse task 5's Prometheus; do NOT deploy a second one. internal.enabled
+    # MUST be false — leaving it true alongside external makes the chart hard-fail
+    # ("Only use one of the prometheus setups: internal, external, or amp").
+    internal:
+      enabled: false
+    external:
+      enabled: true
+      url: http://kube-prometheus-stack-prometheus.observability.svc.cluster.local:9090
+
+  # R2 — SYNTHETIC unit prices. These dollars are MODEL-BASED, not a real bill:
+  # OpenCost on-prem has no cloud-billing integration. provider:custom is what
+  # replaces OpenCost's cloud-provider pricing. Real CUR/Billing rates arrive
+  # only at the cloud graduation (task 18). Rates are round + obviously synthetic.
+  customPricing:
+    enabled: true
+    provider: custom
+    createConfigmap: true
+    costModel:
+      description: "kilao synthetic unit prices — model-based, NOT a real bill (task 10)"
+      CPU: 1.00          # $ / vCPU-hour (synthetic)
+      spotCPU: 0.50      # $ / vCPU-hour (synthetic spot)
+      RAM: 0.25          # $ / GB-hour (synthetic)
+      spotRAM: 0.125     # $ / GB-hour (synthetic spot)
+      GPU: 5.00          # $ / GPU-hour (synthetic)
+      storage: 0.02      # $ / GB-hour (synthetic)
+      zoneNetworkEgress: 0.01
+      regionNetworkEgress: 0.01
+      internetNetworkEgress: 0.02
+
+  # R3 — bundled OpenCost UI (nested under opencost.ui).
+  ui:
+    enabled: true
+
+  # R4 prerequisite — expose OpenCost's /metrics so Prometheus scrapes cost
+  # series back (nested under opencost.metrics). Task 5's Prometheus discovers
+  # ServiceMonitors in all namespaces, so no release label is needed.
+  metrics:
+    serviceMonitor:
+      enabled: true
+
+  # Learning-scale: keep the exporter light on the laptop LGTM stack.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi

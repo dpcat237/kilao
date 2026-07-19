@@ -1,0 +1,16 @@
+# Component versions the Knative Operator reconciles (pinned; no :latest).
+serving:
+  version: "1.22.1"
+eventing:
+  version: "1.22.2"
+
+# Registries whose image tags Knative must NOT resolve to digests. kind-loaded
+# images (dev.local/*) live in no registry, so tag->digest resolution would fail
+# without this. The three defaults are kept explicit.
+registriesSkippingTagResolving: "kind.local,ko.local,dev.local"
+
+# Route domain. Without a real entry Knative falls back to svc.cluster.local,
+# which marks every route cluster-local (only reachable via kourier-internal).
+# sslip.io magic DNS resolves *.127.0.0.1.sslip.io -> 127.0.0.1, so routes are
+# external and reachable from the host via a port-forward of the kourier gateway.
+domain: "127.0.0.1.sslip.io"

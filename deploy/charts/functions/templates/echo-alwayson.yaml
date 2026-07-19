@@ -1,0 +1,73 @@
+# The cost-contrast twin (R6): the SAME echo image run as a plain always-on
+# Deployment holding 1 replica 24/7. Compared against the scale-to-zero echo
+# ksvc (0 pods when idle) in OpenCost / kubectl top, this is the serverless cost
+# lesson made concrete.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echo-alwayson
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: echo-alwayson
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: cost-contrast
+    app.kubernetes.io/part-of: kilao
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: echo-alwayson
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: echo-alwayson
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: echo-alwayson
+          image: {{ .Values.images.echo }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: APP_SERVER_PORT
+              value: "8080"
+            - name: APP_OTEL_ENDPOINT
+              value: {{ .Values.otelEndpoint | quote }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo-alwayson
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: echo-alwayson
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: cost-contrast
+    app.kubernetes.io/part-of: kilao
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  selector:
+    app.kubernetes.io/name: echo-alwayson
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

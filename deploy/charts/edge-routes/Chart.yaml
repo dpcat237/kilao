@@ -1,0 +1,6 @@
+apiVersion: v2
+name: edge-routes
+description: kilao edge-routes — exposes api-gateway via a classic Ingress AND a Gateway API HTTPRoute through Traefik
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,5 @@
+# metrics-server values. On kind the kubelet serves a self-signed serving cert that
+# metrics-server won't trust, so `kubectl top` returns <unknown> without this flag.
+# --kubelet-insecure-tls is acceptable for a local learning cluster only.
+args:
+  - --kubelet-insecure-tls

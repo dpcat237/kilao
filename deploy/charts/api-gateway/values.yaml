@@ -1,0 +1,34 @@
+image:
+  repository: kilao/api-gateway
+  tag: dev
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  port: 8080
+
+# Container listen port and downstream targets (mapped to APP_* env).
+config:
+  serverPort: 8080
+  otelEndpoint: opentelemetry-collector.observability.svc.cluster.local:4317
+  orderSvcAddr: order-svc:9091
+  # Resilience policy for the downstream order call (task 15, R6). Breaker sits
+  # OUTSIDE retry: one post-retry failure = one breaker observation.
+  resilience:
+    timeout: 2s
+    retries: 2
+    backoffBase: 100ms
+    breakerThreshold: 3
+    breakerTimeout: 10s
+  # The ESO-materialised Secret api-gateway consumes (task 15, R5).
+  downstreamTokenSecretName: downstream-token
+  downstreamTokenSecretKey: token
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi

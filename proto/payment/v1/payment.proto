@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package payment.v1;
+
+option go_package = "github.com/dpcat237/kilao/proto/gen/payment/v1;paymentv1";
+
+// PaymentService charges orders on behalf of the order service.
+service PaymentService {
+  // Charge authorizes and captures a payment for an order.
+  rpc Charge(ChargeRequest) returns (ChargeResponse);
+}
+
+message ChargeRequest {
+  string order_id = 1;
+  string customer_id = 2;
+  int64 amount_cents = 3;
+}
+
+message ChargeResponse {
+  string payment_id = 1;
+  string status = 2;
+}

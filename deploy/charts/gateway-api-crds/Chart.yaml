@@ -1,0 +1,7 @@
+apiVersion: v2
+name: gateway-api-crds
+description: kilao gateway-api-crds — vendored Gateway API standard-channel CRDs (Traefik's chart no longer ships them)
+type: application
+version: 0.1.0
+# Tracks the pinned upstream Gateway API release vendored under templates/.
+appVersion: "1.5.1"

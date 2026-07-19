@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: system-health-dashboard
+  namespace: observability
+  labels:
+    grafana_dashboard: "1"          # picked up by the kube-prometheus-stack Grafana sidecar
+data:
+  system-health.json: |
+    {
+      "title": "System Health",
+      "uid": "kilao-system-health",
+      "schemaVersion": 39,
+      "editable": true,
+      "time": { "from": "now-1h", "to": "now" },
+      "refresh": "30s",
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "Scrape targets up",
+          "gridPos": { "h": 6, "w": 8, "x": 0, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "options": { "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [ { "expr": "count(up == 1)", "refId": "A" } ]
+        },
+        {
+          "id": 2,
+          "type": "timeseries",
+          "title": "Node CPU usage (cores)",
+          "gridPos": { "h": 6, "w": 16, "x": 8, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            { "expr": "sum by (instance) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m]))", "refId": "A" }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "Pods Ready by namespace",
+          "gridPos": { "h": 7, "w": 24, "x": 0, "y": 6 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            { "expr": "sum by (namespace) (kube_pod_status_ready{condition=\"true\"})", "refId": "A" }
+          ]
+        }
+      ]
+    }

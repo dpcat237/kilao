@@ -1,0 +1,21 @@
+# R4 — Gateway API: routes the Gateway's host to the SAME api-gateway backend.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api-gateway
+  labels:
+    {{- include "edge-routes.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: edge-gateway
+      sectionName: web
+  hostnames:
+    - {{ .Values.gatewayHost }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: {{ .Values.backend.service }}
+          port: {{ .Values.backend.port }}

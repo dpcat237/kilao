@@ -1,0 +1,34 @@
+# Descheduler (task 12): HighNodeUtilization re-pack demo. Installed as a
+# SUSPENDED CronJob so runs are on-demand only (via `make descheduler-run`) —
+# the chart 0.36.0 supports kind CronJob or Deployment (kind Job renders nothing).
+kind: CronJob
+schedule: "*/30 * * * *"
+suspend: true
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+# v1alpha2 plugin-API policy. HighNodeUtilization evicts pods from UNDER-utilized
+# nodes so the default scheduler re-packs them onto fewer nodes.
+deschedulerPolicy:
+  profiles:
+    - name: high-node-utilization
+      pluginConfig:
+        - name: DefaultEvictor
+          args:
+            # Let the bare demo Deployment pods (no PDB, no owner protection) be evictable.
+            nodeFit: true
+        - name: HighNodeUtilization
+          args:
+            thresholds:
+              cpu: 20
+              memory: 20
+      plugins:
+        balance:
+          enabled:
+            - HighNodeUtilization

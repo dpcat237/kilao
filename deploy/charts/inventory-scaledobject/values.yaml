@@ -1,0 +1,29 @@
+# KEDA ScaledObject for inventory-svc (task 13). Scales the JetStream durable
+# consumer to zero when its queue is empty and back up on pending messages.
+# No credentials here — the nats-jetstream scaler polls the monitoring endpoint.
+
+# The Deployment KEDA manages (must exist first; ordered via helmfile `needs:`).
+target: inventory-svc
+
+# Replica bounds. minReplicaCount:0 is the scale-to-zero (requires an event/queue
+# trigger — a CPU/mem trigger can never reach 0).
+minReplicaCount: 0
+maxReplicaCount: 3
+
+# Snappy on a laptop: poll often, cool down fast so idle->0 and msg->>=1 both
+# land within the "few minutes" demo budget.
+pollingInterval: 15
+cooldownPeriod: 30
+
+# NATS JetStream trigger. Stream/consumer MUST match inventory-svc's chart values
+# (deploy/charts/inventory-svc/values.yaml: ORDERS / inventory-svc). The monitoring
+# endpoint is the main nats Service on port 8222 (exposed via deploy/values/nats.yaml).
+nats:
+  monitoringEndpoint: nats.kilao.svc.cluster.local:8222
+  account: "$G"
+  stream: ORDERS
+  consumer: inventory-svc
+  # Scale on any backlog; wake from zero on the first pending message.
+  lagThreshold: "1"
+  activationLagThreshold: "0"
+  useHttps: "false"

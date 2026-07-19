@@ -1,0 +1,25 @@
+# Subscribes the order-receipt ksvc to the Broker, filtering for the
+# order.created CloudEvent type the bridge emits. The Trigger MUST be in the same
+# namespace as its Broker.
+apiVersion: eventing.knative.dev/v1
+kind: Trigger
+metadata:
+  name: order-receipt
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: order-receipt
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: eventing-trigger
+    app.kubernetes.io/part-of: kilao
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  broker: {{ .Values.broker.name }}
+  filter:
+    attributes:
+      type: order.created
+  subscriber:
+    ref:
+      apiVersion: serving.knative.dev/v1
+      kind: Service
+      name: order-receipt
+      namespace: {{ .Release.Namespace }}

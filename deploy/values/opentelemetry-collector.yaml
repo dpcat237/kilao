@@ -1,0 +1,75 @@
+# The single telemetry seam. Deployment mode. Services (task 6) send OTLP here via
+# APP_OTEL_ENDPOINT; the Collector fans out: traces→Jaeger, metrics→Prometheus (scraped),
+# logs→Loki (OTLP). Endpoints reconciled against real service names at verify.
+mode: deployment
+replicaCount: 1
+
+image:
+  repository: otel/opentelemetry-collector-contrib   # contrib: includes extra exporters
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 512Mi }
+
+ports:
+  otlp:
+    enabled: true
+    containerPort: 4317
+    servicePort: 4317
+  otlp-http:
+    enabled: true
+    containerPort: 4318
+    servicePort: 4318
+  # NOTE: do not declare a `prometheus` port here — the chart auto-derives the 8889
+  # service port from the `prometheus` exporter's endpoint below. Declaring it again
+  # produces a duplicate-port-name error on upgrade.
+
+# Prometheus scrapes the Collector's :8889 via a static additionalScrapeConfig in the
+# kube-prometheus-stack values (avoids depending on the ServiceMonitor CRD at render time).
+serviceMonitor:
+  enabled: false
+
+presets:
+  kubernetesAttributes:
+    enabled: true
+
+config:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: ${env:MY_POD_IP}:4317
+        http:
+          endpoint: ${env:MY_POD_IP}:4318
+  processors:
+    batch: {}
+    memory_limiter:
+      check_interval: 5s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+  exporters:
+    # Traces → Jaeger all-in-one OTLP endpoint.
+    otlp/jaeger:
+      endpoint: jaeger.observability.svc.cluster.local:4317
+      tls:
+        insecure: true
+    # Metrics → exposed on :8889 for Prometheus to scrape (via the ServiceMonitor above).
+    prometheus:
+      endpoint: 0.0.0.0:8889
+    # Logs → Loki OTLP ingestion endpoint.
+    otlphttp/loki:
+      endpoint: http://loki-gateway.observability.svc.cluster.local/otlp
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [otlp/jaeger]
+      metrics:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [prometheus]
+      logs:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [otlphttp/loki]

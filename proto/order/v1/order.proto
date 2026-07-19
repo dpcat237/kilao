@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package order.v1;
+
+option go_package = "github.com/dpcat237/kilao/proto/gen/order/v1;orderv1";
+
+// OrderService accepts order-creation requests from the api-gateway.
+service OrderService {
+  // CreateOrder creates an order and charges it downstream via the payment service.
+  rpc CreateOrder(CreateOrderRequest) returns (CreateOrderResponse);
+  // GetOrder returns a previously created order, served cache-aside via Redis.
+  rpc GetOrder(GetOrderRequest) returns (GetOrderResponse);
+}
+
+message CreateOrderRequest {
+  string customer_id = 1;
+  string sku = 2;
+  int32 quantity = 3;
+  // amount_cents is the total order amount in the smallest currency unit.
+  int64 amount_cents = 4;
+}
+
+message CreateOrderResponse {
+  string order_id = 1;
+  string payment_id = 2;
+  string status = 3;
+}
+
+message GetOrderRequest {
+  string order_id = 1;
+}
+
+message GetOrderResponse {
+  string order_id = 1;
+  string customer_id = 2;
+  int64 amount_cents = 3;
+  string status = 4;
+  string payment_id = 5;
+}

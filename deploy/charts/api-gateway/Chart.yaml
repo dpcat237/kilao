@@ -1,0 +1,6 @@
+apiVersion: v2
+name: api-gateway
+description: kilao api-gateway — REST entrypoint that fans out to order-svc over gRPC
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

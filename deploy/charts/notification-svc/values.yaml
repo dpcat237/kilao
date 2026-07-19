@@ -1,0 +1,22 @@
+image:
+  repository: kilao/notification-svc
+  tag: dev
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  port: 8082
+
+config:
+  serverPort: 8082
+  otelEndpoint: opentelemetry-collector.observability.svc.cluster.local:4317
+  natsURL: nats://nats.kilao.svc.cluster.local:4222
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi

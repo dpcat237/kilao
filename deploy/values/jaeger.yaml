@@ -1,0 +1,26 @@
+# Jaeger all-in-one, in-memory storage — the laptop/learning deploy.
+# Exposes OTLP receivers (4317/4318) and the query UI (16686). Empty trace list is
+# expected until task 6 sends the first spans. NOT for production (no persistence).
+provisionDataStore:
+  cassandra: false
+  elasticsearch: false
+  kafka: false
+
+allInOne:
+  enabled: true
+  args:
+    - --memory.max-traces=20000
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+storage:
+  type: memory
+
+# Disable the production split components (all-in-one covers them).
+agent:
+  enabled: false
+collector:
+  enabled: false
+query:
+  enabled: false

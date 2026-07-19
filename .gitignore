@@ -1,0 +1,13 @@
+# Go workspace is a dev-only convenience; builds resolve local modules via
+# relative-path `replace` directives, so go.work stays out of version control.
+go.work
+go.work.sum
+
+# Compiled binaries
+/bin/
+
+# Local env overrides
+.env.local
+
+# Karpenter kwok provider clone + build work dir (task 12; scripts/karpenter-kwok.sh)
+.work/

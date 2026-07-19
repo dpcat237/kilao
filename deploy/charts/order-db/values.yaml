@@ -1,0 +1,19 @@
+# order-db: a single-instance CloudNativePG Postgres Cluster for order-svc.
+# CloudNativePG owns credentials — it auto-creates the order-db-app Secret
+# (keys: uri, username, password, dbname, host, port). No credentials here.
+instances: 1
+
+# The application database CNPG bootstraps via initdb.
+database: orders
+
+storage:
+  size: 1Gi
+
+# Explicit resource requests/limits keep the Postgres pod small on kind.
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi

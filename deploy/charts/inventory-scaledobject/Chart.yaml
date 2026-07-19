@@ -1,0 +1,6 @@
+apiVersion: v2
+name: inventory-scaledobject
+description: kilao inventory-scaledobject — a KEDA ScaledObject scaling inventory-svc to zero on an idle NATS JetStream queue
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

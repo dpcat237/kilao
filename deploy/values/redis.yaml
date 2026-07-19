@@ -1,0 +1,13 @@
+# Redis via the maintained groundhog2k/redis chart (official redis image,
+# StatefulSet + Service) — deliberately not the Bitnami legacy chart.
+# Learning-scale: single instance, small persistence, explicit resources.
+storage:
+  requestedSize: 1Gi
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi
