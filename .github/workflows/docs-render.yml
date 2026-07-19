@@ -1,0 +1,29 @@
+name: docs-render
+
+# Fail CI if any Mermaid diagram under docs/ does not parse/render (R17.2),
+# and if any local link in docs/README.md is broken (R17.6). Scoped to docs +
+# the render tooling so it never gates unrelated changes.
+on:
+  push:
+    paths:
+      - 'docs/**'
+      - 'scripts/docs-render-check.sh'
+      - 'scripts/puppeteer-config.json'
+      - '.github/workflows/docs-render.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'scripts/docs-render-check.sh'
+      - 'scripts/puppeteer-config.json'
+      - '.github/workflows/docs-render.yml'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Render-check Mermaid diagrams + docs links
+        run: bash scripts/docs-render-check.sh
