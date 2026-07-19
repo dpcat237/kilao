@@ -1,3 +1,4 @@
+# ---- Go ----
 # Go workspace is a dev-only convenience; builds resolve local modules via
 # relative-path `replace` directives, so go.work stays out of version control.
 go.work
@@ -6,8 +7,57 @@ go.work.sum
 # Compiled binaries
 /bin/
 
-# Local env overrides
+# Test / coverage output (`make test -race`)
+*.out
+*.test
+coverage.*
+*.coverprofile
+
+# ---- Environment ----
+# Committed on purpose: .env / .env.dev (dev seed values, see project.md).
+# Only local, machine-specific overrides are ignored.
 .env.local
+.env.*.local
+
+# ---- Terraform (cloud phase: EKS/GKE, task 18) ----
+# Local provider/module cache and downloaded plugins
+**/.terraform/
+# State and state backups (may contain secrets — never commit)
+*.tfstate
+*.tfstate.*
+# Crash logs
+crash.log
+crash.*.log
+# Plan output files
+*.tfplan
+tfplan
+# Variable files often carry credentials/secrets; commit *.example instead
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+# CLI config & override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+# NOTE: .terraform.lock.hcl is intentionally kept (committed) for reproducible builds.
+
+# ---- AI Agent Specifications framework ----
+# Durable maps (project.md, architecture*.md, etc.) are committed; per-developer
+# working state and task scratch are not.
+.agents/state.md
+.agents/tasks/
 
 # Karpenter kwok provider clone + build work dir (task 12; scripts/karpenter-kwok.sh)
 .work/
+
+# ---- Editors / IDE ----
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ---- OS ----
+.DS_Store
