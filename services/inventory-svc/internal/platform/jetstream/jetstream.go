@@ -17,9 +17,11 @@ import (
 	"github.com/dpcat237/kilao/pkg/natsx"
 )
 
-// MessageHandler processes a delivered event; returning nil means Ack.
+// MessageHandler processes a delivered event; returning nil means Ack. subject
+// is the message's NATS subject so a handler bound to multiple filter subjects
+// can dispatch on it.
 type MessageHandler interface {
-	Handle(ctx context.Context, header nats.Header, data []byte) error
+	Handle(ctx context.Context, subject string, header nats.Header, data []byte) error
 }
 
 // Consumer owns the NATS connection and the running JetStream consume context.
@@ -29,9 +31,12 @@ type Consumer struct {
 }
 
 // Setup connects to NATS, ensures the stream + durable consumer exist, and binds
-// them. Call Start to begin consuming. streamName/consumerName must be stable so
-// the durable survives restarts (R7 replay). name labels the NATS connection.
-func Setup(ctx context.Context, url, name, streamName, consumerName string) (*Consumer, jetstream.Consumer, error) {
+// them. The stream is created with the authoritative events.StreamSubjects set so
+// concurrent service boots converge idempotently. filterSubjects scopes what the
+// durable consumer receives (jetstream v2 supports multiple). Call Start to begin
+// consuming. streamName/consumerName must be stable so the durable survives
+// restarts. name labels the NATS connection.
+func Setup(ctx context.Context, url, name, streamName string, filterSubjects []string, consumerName string) (*Consumer, jetstream.Consumer, error) {
 	nc, err := natsx.Connect(url, name)
 	if err != nil {
 		return nil, nil, err
@@ -43,10 +48,10 @@ func Setup(ctx context.Context, url, name, streamName, consumerName string) (*Co
 		return nil, nil, fmt.Errorf("creating jetstream context: %w", err)
 	}
 
-	// Idempotently create-or-update the stream carrying order.created.
+	// Idempotently create-or-update the stream carrying the whole saga subject set.
 	stream, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name:      streamName,
-		Subjects:  []string{events.SubjectOrderCreated},
+		Subjects:  events.StreamSubjects,
 		Storage:   jetstream.FileStorage,
 		Retention: jetstream.LimitsPolicy,
 	})
@@ -58,11 +63,11 @@ func Setup(ctx context.Context, url, name, streamName, consumerName string) (*Co
 	// Idempotently create-or-update the named durable consumer. Explicit ack +
 	// deliver-all so events published while down are replayed on restart.
 	cons, err := stream.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
-		Durable:       consumerName,
-		Name:          consumerName,
-		AckPolicy:     jetstream.AckExplicitPolicy,
-		DeliverPolicy: jetstream.DeliverAllPolicy,
-		FilterSubject: events.SubjectOrderCreated,
+		Durable:        consumerName,
+		Name:           consumerName,
+		AckPolicy:      jetstream.AckExplicitPolicy,
+		DeliverPolicy:  jetstream.DeliverAllPolicy,
+		FilterSubjects: filterSubjects,
 	})
 	if err != nil {
 		nc.Close()
@@ -79,8 +84,11 @@ func (c *Consumer) Start(cons jetstream.Consumer, handler MessageHandler) error 
 	cctx, err := cons.Consume(func(msg jetstream.Msg) {
 		// The consume span is started inside handler.Handle from the extracted
 		// trace context; ctx here is the base for that extraction.
-		if hErr := handler.Handle(context.Background(), msg.Headers(), msg.Data()); hErr != nil {
-			slog.Error("handling order.created; leaving unacked for redelivery", slog.Any("err", hErr))
+		if hErr := handler.Handle(context.Background(), msg.Subject(), msg.Headers(), msg.Data()); hErr != nil {
+			slog.Error("handling message; leaving unacked for redelivery",
+				slog.String("subject", msg.Subject()),
+				slog.Any("err", hErr),
+			)
 			if nakErr := msg.Nak(); nakErr != nil {
 				slog.Error("nak failed", slog.Any("err", nakErr))
 			}

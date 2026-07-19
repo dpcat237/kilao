@@ -23,6 +23,10 @@ type Settings struct {
 	NATS struct {
 		URL string
 	}
+	JetStream struct {
+		Stream   string
+		Consumer string
+	} `split_words:"true"`
 	DB struct {
 		// DSN is the full Postgres connection string; it is secret (carries
 		// credentials) and must never be logged.
@@ -34,6 +38,15 @@ type Settings struct {
 	Cache struct {
 		TTL time.Duration
 	} `split_words:"true"`
+	// Outbox configures the transactional-outbox relay: how often it polls for
+	// unsent rows and a fault toggle that suppresses publishing for the
+	// resilience demo (restart with the fault off republishes the backlog).
+	Outbox struct {
+		PollInterval time.Duration `split_words:"true"`
+		Fault        struct {
+			Enabled bool
+		}
+	}
 	// Fault injects a deterministic downstream failure for the resilience demo
 	// (task 15, R6/R7). Disabled by default; toggled via env at demo time.
 	Fault Fault
@@ -73,6 +86,12 @@ func (s Settings) validate() error {
 	if s.NATS.URL == "" {
 		return errors.New("APP_NATS_URL is required")
 	}
+	if s.JetStream.Stream == "" {
+		return errors.New("APP_JET_STREAM_STREAM is required")
+	}
+	if s.JetStream.Consumer == "" {
+		return errors.New("APP_JET_STREAM_CONSUMER is required")
+	}
 	if s.DB.DSN == "" {
 		return errors.New("APP_DB_DSN is required")
 	}
@@ -81,6 +100,9 @@ func (s Settings) validate() error {
 	}
 	if s.Cache.TTL <= 0 {
 		return errors.New("APP_CACHE_TTL must be a positive duration")
+	}
+	if s.Outbox.PollInterval <= 0 {
+		return errors.New("APP_OUTBOX_POLL_INTERVAL must be a positive duration")
 	}
 	if s.Fault.Enabled {
 		switch s.Fault.Mode {

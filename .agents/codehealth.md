@@ -1,6 +1,6 @@
 # Code Health
 
-**Last updated:** 2026-07-18
+**Last updated:** 2026-07-19
 
 ## Testing Patterns
 
@@ -43,6 +43,23 @@ func TestХ_Scenario_Result(t *testing.T) {
 - Files: `services/inventory-svc/cmd/server/`, `internal/platform/jetstream/`
 - Impact: harmless extra restarts on cold cluster boot; noisy events.
 - Fix approach: retry JetStream setup with backoff (or a readiness-gated init) instead of exiting.
+
+**order-svc dead payment-gRPC surface (task 16):**
+- Issue: the saga charges payment over NATS (`saga.payment.charge`), so order-svc's synchronous
+  payment gRPC path is unused; `config.PaymentSvc.Addr` is still validated and
+  `grpcserver.DialPayment` still compiles (chart still sets `APP_PAYMENT_SVC_ADDR`).
+- Files: `services/order-svc/config/config.go`, `internal/platform/grpcserver/`, `deploy/charts/order-svc`.
+- Impact: dead config/wiring; a reviewer may flag it as an orphan.
+- Fix approach: drop the payment gRPC client + `APP_PAYMENT_SVC_ADDR` in a cleanup task.
+
+**Saga step ledgers are in-memory (task 16):**
+- Issue: inventory-svc reservations and payment-svc charges live in mutex-guarded in-memory maps
+  keyed by `order_id`. Idempotency/compensation hold within a process lifetime; a restart of the
+  step service loses its ledger (the R5 crash demo only restarts order-svc's relay, so this is
+  safe there). Durable outbox + Postgres live only in order-svc.
+- Files: `services/inventory-svc/internal/feature/reservation/`, `services/payment-svc/internal/feature/payment/`.
+- Impact: step state not durable across step-service restarts (documented trade-off, not a per-service DB).
+- Fix approach: give inventory-svc/payment-svc their own Postgres if durable step state is needed.
 
 **Go security toolchain pin (task 7):**
 - Issue: `make security` pins `GOVULN_TOOLCHAIN=go1.26.5` because the locally-installed Go 1.26.2 stdlib has open advisories (fixed upstream).

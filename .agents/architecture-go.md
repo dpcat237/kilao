@@ -164,6 +164,9 @@ kilao/
   breaker and the gateway fast-fails 503 instead of piling on retries. The stdlib
   has no circuit-breaker state machine (closed/open/half-open + trip thresholds);
   timeouts and retries around it stay stdlib (`context` + `time`).
+  `golang.org/x/time/rate` — the token-bucket limiter behind the api-gateway
+  (R6): a single global `*rate.Limiter` throttles inbound requests (probes
+  exempt) and returns 429 when the bucket empties. The stdlib has no rate limiter.
 
 ## Build & Run
 

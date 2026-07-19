@@ -1,6 +1,7 @@
 // Command server is the order-svc composition root: it loads config, wires
-// tracing, the payment client, Postgres, Redis, the gRPC server, and the order
-// feature.
+// tracing, Postgres, Redis, the gRPC server, the transactional-outbox relay, and
+// the orchestration saga coordinator (a JetStream durable consumer of the four
+// saga reply subjects).
 package main
 
 import (
@@ -16,13 +17,16 @@ import (
 	grpchealth "google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
+	"github.com/dpcat237/kilao/pkg/events"
 	"github.com/dpcat237/kilao/pkg/otel"
 	"github.com/dpcat237/kilao/services/order-svc/config"
 	"github.com/dpcat237/kilao/services/order-svc/internal/feature/order"
 	"github.com/dpcat237/kilao/services/order-svc/internal/platform/cache"
 	"github.com/dpcat237/kilao/services/order-svc/internal/platform/db"
 	"github.com/dpcat237/kilao/services/order-svc/internal/platform/grpcserver"
+	"github.com/dpcat237/kilao/services/order-svc/internal/platform/jetstream"
 	"github.com/dpcat237/kilao/services/order-svc/internal/platform/natsclient"
+	"github.com/dpcat237/kilao/services/order-svc/internal/platform/outbox"
 	"github.com/dpcat237/kilao/services/order-svc/migrations"
 )
 
@@ -56,16 +60,6 @@ func run() error {
 		}
 	}()
 
-	paymentClient, closePayment, err := grpcserver.DialPayment(cfg.PaymentSvc.Addr)
-	if err != nil {
-		return fmt.Errorf("connecting to payment service: %w", err)
-	}
-	defer func() {
-		if cErr := closePayment(); cErr != nil {
-			slog.Error("closing payment client", slog.Any("err", cErr))
-		}
-	}()
-
 	publisher, closeNATS, err := natsclient.New(cfg.NATS.URL, serviceName)
 	if err != nil {
 		return fmt.Errorf("connecting to NATS: %w", err)
@@ -92,11 +86,42 @@ func run() error {
 
 	srv, healthSrv := grpcserver.New()
 	repo := order.NewRepo(pool)
-	order.NewHandler(paymentClient, publisher, repo, redisCache, cfg.Cache.TTL, order.Fault{
+	order.NewHandler(repo, redisCache, cfg.Cache.TTL, order.Fault{
 		Enabled: cfg.Fault.Enabled,
 		Mode:    cfg.Fault.Mode,
 		Delay:   cfg.Fault.Delay,
 	}).Register(srv)
+
+	// The transactional-outbox relay drains committed-but-unpublished events on
+	// its own poll loop, tied to the server context so it stops on shutdown.
+	relay := outbox.NewRelay(
+		outboxStore{repo: repo},
+		publisher,
+		cfg.Outbox.PollInterval,
+		outbox.Fault{Enabled: cfg.Outbox.Fault.Enabled},
+	)
+	go relay.Run(ctx)
+
+	// The saga coordinator consumes the four reply subjects and drives each order
+	// to CONFIRMED or CANCELLED. It is wired into the platform JetStream consumer
+	// via the consumer-defined MessageHandler interface (the coordinator lives in
+	// the feature package and never touches platform; depguard holds).
+	coordinator := order.NewCoordinator(publisher, repo)
+	replySubjects := []string{
+		events.SubjectInventoryReserved,
+		events.SubjectInventoryFailed,
+		events.SubjectPaymentCharged,
+		events.SubjectPaymentFailed,
+	}
+	consumer, cons, err := jetstream.Setup(ctx, cfg.NATS.URL, serviceName+"-saga",
+		cfg.JetStream.Stream, replySubjects, cfg.JetStream.Consumer)
+	if err != nil {
+		return fmt.Errorf("setting up saga consumer: %w", err)
+	}
+	defer consumer.Stop()
+	if err := consumer.Start(cons, coordinator); err != nil {
+		return fmt.Errorf("starting saga consumer: %w", err)
+	}
 
 	// Readiness stays NOT_SERVING until Postgres, Redis, and NATS are all
 	// reachable; api-gateway's native gRPC readiness probe gates traffic on it.
@@ -112,7 +137,8 @@ func run() error {
 	go func() {
 		slog.LogAttrs(ctx, slog.LevelInfo, "order-svc serving",
 			slog.String("addr", addr),
-			slog.String("payment_addr", cfg.PaymentSvc.Addr),
+			slog.String("stream", cfg.JetStream.Stream),
+			slog.String("consumer", cfg.JetStream.Consumer),
 		)
 		serveErr <- srv.Serve(lis)
 	}()
@@ -128,6 +154,32 @@ func run() error {
 		}
 		return nil
 	}
+}
+
+// outboxStore adapts the order repo to the outbox.Store interface, mapping the
+// feature's OutboxRow to the platform's Row. It keeps the outbox package
+// feature-agnostic (depguard forbids platform → feature imports); this
+// composition root is the only place both layers meet.
+type outboxStore struct {
+	repo *order.Repo
+}
+
+// FetchUnsent returns unsent outbox rows as outbox.Row values.
+func (s outboxStore) FetchUnsent(ctx context.Context, limit int) ([]outbox.Row, error) {
+	rows, err := s.repo.FetchUnsentOutbox(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]outbox.Row, len(rows))
+	for i, r := range rows {
+		out[i] = outbox.Row{ID: r.ID, Subject: r.Subject, Headers: r.Headers, Payload: r.Payload}
+	}
+	return out, nil
+}
+
+// MarkSent marks the outbox row with the given id as published.
+func (s outboxStore) MarkSent(ctx context.Context, id string) error {
+	return s.repo.MarkOutboxSent(ctx, id)
 }
 
 // readinessChecker is a dependency whose reachability gates readiness.

@@ -11,6 +11,16 @@ service:
 config:
   serverPort: 9092
   otelEndpoint: opentelemetry-collector.observability.svc.cluster.local:4317
+  natsURL: nats://nats.kilao.svc.cluster.local:4222
+  # JetStream stream/consumer this saga step service subscribes to.
+  jetStream:
+    stream: ORDERS
+    consumer: payment-svc
+  # Compensation-demo fault toggle. Disabled by default; enabled at demo time so
+  # a payment failure drives the saga into its CANCELLED compensation path.
+  fault:
+    enabled: false
+    mode: fail
 
 resources:
   requests:

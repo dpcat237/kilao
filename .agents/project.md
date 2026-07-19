@@ -1,6 +1,6 @@
 # Project Overview
 
-**Last updated:** 2026-07-18
+**Last updated:** 2026-07-19
 
 ## Description
 
@@ -61,6 +61,7 @@ Host machine (macOS dev / Ubuntu 26.04)
 - github.com/jackc/pgx/v5 — PostgreSQL driver/pool
 - github.com/redis/go-redis/v9 — Redis client
 - github.com/kelseyhightower/envconfig — env-based config
+- golang.org/x/time/rate — token-bucket rate limiter at the api-gateway (T16)
 - log/slog (stdlib) — structured logging
 
 **Build/dev tools:**

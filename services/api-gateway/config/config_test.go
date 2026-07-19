@@ -19,6 +19,8 @@ func validEnv() map[string]string {
 		"APP_RESILIENCE_BREAKER_THRESHOLD": "3",
 		"APP_RESILIENCE_BREAKER_TIMEOUT":   "10s",
 		"APP_DOWNSTREAM_TOKEN":             "demo-token",
+		"APP_RATE_LIMIT_RPS":               "50",
+		"APP_RATE_LIMIT_BURST":             "100",
 	}
 }
 
@@ -39,6 +41,8 @@ func TestLoad_ValidEnv_ResolvesAppVars(t *testing.T) {
 	require.Equal(t, uint32(3), got.Resilience.BreakerThreshold)
 	require.Equal(t, 10*time.Second, got.Resilience.BreakerTimeout)
 	require.Equal(t, "demo-token", got.DownstreamToken)
+	require.InEpsilon(t, 50.0, got.RateLimit.RPS, 0.0001)
+	require.Equal(t, 100, got.RateLimit.Burst)
 }
 
 func TestLoad_EmptyToken_IsTolerated(t *testing.T) {
@@ -65,6 +69,8 @@ func TestLoad_MissingOrInvalid_FailsFast(t *testing.T) {
 		{name: "missing backoff base", override: map[string]string{"APP_RESILIENCE_BACKOFF_BASE": ""}},
 		{name: "zero breaker threshold", override: map[string]string{"APP_RESILIENCE_BREAKER_THRESHOLD": "0"}},
 		{name: "missing breaker timeout", override: map[string]string{"APP_RESILIENCE_BREAKER_TIMEOUT": ""}},
+		{name: "zero rate limit rps", override: map[string]string{"APP_RATE_LIMIT_RPS": "0"}},
+		{name: "zero rate limit burst", override: map[string]string{"APP_RATE_LIMIT_BURST": "0"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -34,6 +34,15 @@ spec:
               value: {{ .Values.config.redisAddr | quote }}
             - name: APP_CACHE_TTL
               value: {{ .Values.config.cacheTTL | quote }}
+            - name: APP_JET_STREAM_STREAM
+              value: {{ .Values.config.jetStream.stream | quote }}
+            - name: APP_JET_STREAM_CONSUMER
+              value: {{ .Values.config.jetStream.consumer | quote }}
+            # Transactional-outbox relay: poll cadence + crash-safety fault toggle.
+            - name: APP_OUTBOX_POLL_INTERVAL
+              value: {{ .Values.config.outbox.pollInterval | quote }}
+            - name: APP_OUTBOX_FAULT_ENABLED
+              value: {{ .Values.config.outbox.fault.enabled | quote }}
             # Injected-fault toggle for the resilience demo (task 15, R6/R7).
             # Disabled by default; flip via `kubectl set env` at demo time.
             - name: APP_FAULT_ENABLED

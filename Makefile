@@ -11,9 +11,15 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-# Space-separated list of Go module directories — services AND serverless
-# functions — so lint/test/security/build/tidy cover every module (R8).
-GO_MODULES := $(shell find services functions -name go.mod -maxdepth 2 -exec dirname {} \; 2>/dev/null)
+# Space-separated list of Go module directories — services, serverless
+# functions AND the shared pkg library — so lint/test/security/tidy cover every
+# module (R8).
+GO_MODULES := $(shell find services functions pkg -name go.mod -maxdepth 2 -exec dirname {} \; 2>/dev/null)
+
+# Modules that produce runnable binaries (services + functions). Excludes the
+# library-only pkg module, which has no main package (`go build -o bin/ ./...`
+# would fail with "no main packages to build").
+BUILD_MODULES := $(shell find services functions -name go.mod -maxdepth 2 -exec dirname {} \; 2>/dev/null)
 
 KIND_CLUSTER ?= kilao
 KIND_CONFIG  ?= clusters/kind/kind-config.yaml
@@ -47,8 +53,8 @@ mutation: ## Run mutation testing across all service modules (tngai-mutation-gat
 
 .PHONY: build
 build: ## Build all service binaries into bin/
-	@if [ -z "$(GO_MODULES)" ]; then echo "no Go modules yet — skipping"; exit 0; fi
-	@for m in $(GO_MODULES); do echo ">> build $$m"; (cd $$m && go build -o ../../bin/ ./...) || exit 1; done
+	@if [ -z "$(BUILD_MODULES)" ]; then echo "no Go modules yet — skipping"; exit 0; fi
+	@for m in $(BUILD_MODULES); do echo ">> build $$m"; (cd $$m && go build -o ../../bin/ ./...) || exit 1; done
 
 .PHONY: tidy
 tidy: ## go mod tidy across all service modules
@@ -148,6 +154,18 @@ eso-demo: ## Demo (task 15, R4/R5): show the ESO target Secret, patch the source
 .PHONY: resilience-demo
 resilience-demo: ## Demo (task 15, R6/R7): enable the order-svc fault, trip the gateway breaker, point at Jaeger
 	bash scripts/tier1-demo.sh resilience
+
+.PHONY: saga-demo
+saga-demo: ## Demo (tier2): POST /orders -> poll GET -> CONFIRMED (happy path) + payment-fault compensation -> CANCELLED
+	bash scripts/tier2-demo.sh saga
+
+.PHONY: outbox-demo
+outbox-demo: ## Demo (tier2): enable APP_OUTBOX_FAULT on order-svc, POST /orders, restart with fault off -> backlog republishes
+	bash scripts/tier2-demo.sh outbox
+
+.PHONY: ratelimit-demo
+ratelimit-demo: ## Demo (tier2): flood the api-gateway to exceed the token bucket and observe 429 Too Many Requests
+	bash scripts/tier2-demo.sh ratelimit
 
 .PHONY: platform
 platform: ## Reconcile platform Helm releases (Helmfile) — metrics-server + observability

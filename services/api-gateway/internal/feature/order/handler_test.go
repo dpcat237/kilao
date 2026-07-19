@@ -46,19 +46,21 @@ func doPost(t *testing.T, h *Handler, body string) *httptest.ResponseRecorder {
 	return rec
 }
 
-func TestHandleCreate_ValidRequest_Returns201(t *testing.T) {
+func TestHandleCreate_ValidRequest_Returns202(t *testing.T) {
 	fake := &fakeOrder{resp: &orderv1.CreateOrderResponse{
-		OrderId: "ord_1", PaymentId: "pay_1", Status: "CONFIRMED",
+		OrderId: "ord_1", Status: "PENDING",
 	}}
 	rec := doPost(t, NewHandler(fake),
 		`{"customer_id":"cust_1","sku":"widget","quantity":2,"amount_cents":4200}`)
 
-	require.Equal(t, http.StatusCreated, rec.Code)
+	// The create path is async: order-svc returns PENDING and the gateway
+	// answers 202 Accepted; the client polls GET for the terminal status.
+	require.Equal(t, http.StatusAccepted, rec.Code)
 
 	var got createResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 	require.Equal(t, "ord_1", got.OrderID)
-	require.Equal(t, "CONFIRMED", got.Status)
+	require.Equal(t, "PENDING", got.Status)
 	require.Equal(t, int64(4200), fake.got.GetAmountCents())
 }
 

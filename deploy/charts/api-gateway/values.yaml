@@ -21,6 +21,11 @@ config:
     backoffBase: 100ms
     breakerThreshold: 3
     breakerTimeout: 10s
+  # Global inbound rate limiter (R6): token bucket at RPS sustained, Burst depth.
+  # Probes (/healthz, /readyz) are exempt in code and never throttled.
+  rateLimit:
+    rps: 50
+    burst: 100
   # The ESO-materialised Secret api-gateway consumes (task 15, R5).
   downstreamTokenSecretName: downstream-token
   downstreamTokenSecretKey: token

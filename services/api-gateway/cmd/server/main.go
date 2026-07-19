@@ -76,7 +76,7 @@ func run() error {
 		slog.Bool("present", cfg.DownstreamToken != ""),
 	)
 
-	handler := platformhttp.NewHandler(order.NewHandler(resilientClient))
+	handler := platformhttp.NewHandler(cfg.RateLimit.RPS, cfg.RateLimit.Burst, order.NewHandler(resilientClient))
 
 	srv := &nethttp.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Server.Port),
