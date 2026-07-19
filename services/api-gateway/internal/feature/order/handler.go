@@ -39,9 +39,8 @@ type createRequest struct {
 }
 
 type createResponse struct {
-	OrderID   string `json:"order_id"`
-	PaymentID string `json:"payment_id"`
-	Status    string `json:"status"`
+	OrderID string `json:"order_id"`
+	Status  string `json:"status"`
 }
 
 type getResponse struct {
@@ -80,10 +79,11 @@ func (h *Handler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, r, http.StatusCreated, createResponse{
-		OrderID:   resp.GetOrderId(),
-		PaymentID: resp.GetPaymentId(),
-		Status:    resp.GetStatus(),
+	// 202 Accepted: order-svc persists the order PENDING and drives the saga
+	// asynchronously. The client polls GET /orders/{id} for the terminal status.
+	writeJSON(w, r, http.StatusAccepted, createResponse{
+		OrderID: resp.GetOrderId(),
+		Status:  resp.GetStatus(),
 	})
 }
 

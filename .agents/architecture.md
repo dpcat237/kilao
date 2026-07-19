@@ -1,6 +1,6 @@
 # Architecture
 
-**Last updated:** 2026-07-18
+**Last updated:** 2026-07-19
 
 > This map is the **SYSTEM / deployment** view of `kilao` — the distributed-system
 > level (cluster, platform add-ons, service topology, telemetry, optimization
@@ -125,17 +125,26 @@ tasks/2 §Architecture Fit "Layering"]
 2. api-gateway → **order-svc** `CreateOrder` over **gRPC** — trace context auto-propagated
    by the `otelgrpc` **stats-handler** (not the deprecated interceptors). [VERIFIED:
    https://pkg.go.dev/go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc]
-3. order-svc → **payment-svc** `Charge` over **gRPC** — synchronous; response returns up
-   the chain (sync branch of the trace).
-4. order-svc **publishes** `order.created` to **NATS JetStream** — persistent, at-least-once.
-   Trace context is carried by **manually injecting `traceparent` into `msg.Header`** — NATS
-   has no official OTel auto-instrumentation, so forgetting this splits the async branch into a
-   separate trace. [VERIFIED: W3C trace-context / OTel propagation; tasks/2 research §C]
-5. Async fan-out on the same event:
-   - **inventory-svc** consumes via a **JetStream durable consumer** (replay, ack, at-least-once).
-   - **notification-svc** consumes via **core NATS** (fire-and-forget, at-most-once, no replay).
-   Splitting inventory (JetStream) vs notification (core) on one event is the deliberate lesson
-   contrasting the two delivery models. [VERIFIED: https://docs.nats.io/nats-concepts/jetstream]
+3. **CreateOrder is async (T16 saga).** order-svc persists the order `PENDING` and, in the
+   **same Postgres transaction**, writes a **transactional-outbox** row (the
+   `saga.inventory.reserve` command) — the dual-write fix. `POST /orders` returns **202 Accepted**;
+   the client polls `GET /orders/{id}` for the terminal state.
+4. A **relay** in order-svc publishes unsent outbox rows to **NATS JetStream** at-least-once
+   (publish-then-mark; replays the `traceparent` persisted in the row). order-svc is the saga
+   **coordinator** (orchestration): it consumes step replies and drives
+   **reserve inventory → charge payment → confirm order**, issuing a **compensation**
+   (`saga.inventory.release`) when a step fails, so a failed charge unwinds the order to
+   `CANCELLED`. Trace context rides in `msg.Header` (manual W3C `traceparent`) so the whole
+   saga — and its compensation — stays on one distributed trace. [VERIFIED: W3C trace-context /
+   OTel propagation; tasks/2 research §C]
+5. Saga step services over JetStream (durable, at-least-once, idempotent by `order_id`):
+   - **inventory-svc** reserves/releases stock (`saga.inventory.reserve` / `saga.inventory.release`).
+   - **payment-svc** charges (`saga.payment.charge`) — a JetStream consumer added in T16; its
+     gRPC `Charge` RPC remains but is off the saga path.
+   On `CONFIRMED`, order-svc still emits `order.created`, which **notification-svc** consumes via
+   **core NATS** (fire-and-forget, at-most-once) — preserving the JetStream-vs-core delivery-model
+   contrast. The api-gateway additionally enforces **rate limiting** (429 over threshold) at the
+   inbound REST edge. [VERIFIED: https://docs.nats.io/nats-concepts/jetstream]
 
 Trace propagation summary: **W3C `traceparent` end-to-end** — over gRPC via otelgrpc handlers,
 over NATS via explicit header inject/extract. All services export **OTLP** to the OTel Collector,
@@ -196,8 +205,10 @@ which fans telemetry out to Jaeger (traces) / Prometheus (metrics) / Loki (logs)
   per-dependency gauges is the system health dashboard. [VERIFIED:
   https://kubernetes.io/docs/concepts/workloads/pods/probes/]
 - **Secrets:** plain K8s Secrets locally; **External Secrets Operator** added at T15.
-- **Resilience (T15+):** circuit breaker / retries / timeouts behind the api-gateway; rate limiting
-  at the gateway; Saga + Outbox over NATS (T16).
+- **Resilience (T15+):** circuit breaker / retries / timeouts behind the api-gateway (T15);
+  **rate limiting at the gateway (T16, `golang.org/x/time/rate` token bucket, 429)**; **Saga +
+  transactional Outbox over NATS (T16, implemented)** — orchestrated order saga with
+  compensation, crash-safe at-least-once outbox relay, idempotent step consumers.
 
 ## Module Depth
 

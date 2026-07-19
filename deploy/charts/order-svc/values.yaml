@@ -15,6 +15,16 @@ config:
   natsURL: nats://nats.kilao.svc.cluster.local:4222
   redisAddr: redis.kilao.svc.cluster.local:6379
   cacheTTL: 5m
+  # JetStream stream/consumer the saga coordinator publishes to and reads back.
+  jetStream:
+    stream: ORDERS
+    consumer: order-svc
+  # Transactional-outbox relay: poll cadence + a crash-safety fault toggle that
+  # suppresses publishing so a restart with the fault off republishes the backlog.
+  outbox:
+    pollInterval: 1s
+    fault:
+      enabled: false
   # Injected-fault toggle for the task-15 resilience demo. Disabled by default so
   # normal E2E flows are unchanged; enabled at demo time to trip the gateway breaker.
   fault:

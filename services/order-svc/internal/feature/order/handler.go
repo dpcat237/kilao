@@ -1,4 +1,6 @@
-// Package order implements the order-svc gRPC CreateOrder feature.
+// Package order implements the order-svc gRPC CreateOrder feature and the
+// orchestration saga coordinator that drives an order to CONFIRMED (or CANCELLED)
+// over NATS JetStream.
 package order
 
 import (
@@ -7,12 +9,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/nats-io/nats.go"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -21,26 +23,20 @@ import (
 	"github.com/dpcat237/kilao/pkg/events"
 	"github.com/dpcat237/kilao/pkg/natsx"
 	orderv1 "github.com/dpcat237/kilao/proto/gen/order/v1"
-	paymentv1 "github.com/dpcat237/kilao/proto/gen/payment/v1"
 )
 
-// PaymentCharger is the minimal payment-service capability order-svc consumes.
-// It is a consumer-defined interface satisfied by paymentv1.PaymentServiceClient.
-type PaymentCharger interface {
-	Charge(ctx context.Context, in *paymentv1.ChargeRequest, opts ...grpc.CallOption) (*paymentv1.ChargeResponse, error)
-}
-
-// Publisher is the minimal NATS-publish capability order-svc consumes to emit
-// order.created. It is a consumer-defined interface satisfied by the platform
-// natsclient.Publisher; the concrete client is wired in cmd/server.
+// Publisher is the minimal NATS-publish capability order-svc consumes. It is a
+// consumer-defined interface satisfied by the platform natsclient.Publisher; the
+// concrete client is wired in cmd/server.
 type Publisher interface {
 	Publish(ctx context.Context, subject string, header nats.Header, data []byte) error
 }
 
-// Store is the minimal persistence capability order-svc consumes. It is a
-// consumer-defined interface satisfied by *Repo.
+// Store is the minimal persistence capability the CreateOrder path consumes. It
+// is a consumer-defined interface satisfied by *Repo. InsertWithOutbox commits
+// the PENDING order and the saga-start command (the outbox row) atomically.
 type Store interface {
-	Insert(ctx context.Context, o Order) error
+	InsertWithOutbox(ctx context.Context, o Order, ob OutboxRow) error
 	GetByID(ctx context.Context, id string) (Order, error)
 }
 
@@ -61,24 +57,23 @@ type Fault struct {
 	Delay   time.Duration
 }
 
-// Handler implements the OrderService gRPC server, charging via a PaymentCharger,
-// publishing order.created via a Publisher, persisting via a Store, and serving
-// reads cache-aside via a Cache.
+// Handler implements the OrderService gRPC server. CreateOrder persists the order
+// PENDING and enqueues the saga-start command via the transactional outbox (the
+// synchronous payment charge is gone — the saga coordinator drives the flow
+// asynchronously). GetOrder serves reads cache-aside via a Cache.
 type Handler struct {
 	orderv1.UnimplementedOrderServiceServer
-	payments  PaymentCharger
-	publisher Publisher
-	store     Store
-	cache     Cache
-	cacheTTL  time.Duration
-	fault     Fault
+	store    Store
+	cache    Cache
+	cacheTTL time.Duration
+	fault    Fault
 }
 
-// NewHandler constructs an order Handler backed by the given payment client,
-// event publisher, persistence store, and cache (with the given cache TTL). The
-// fault toggle is off by default (a zero Fault); it is flipped only for the demo.
-func NewHandler(payments PaymentCharger, publisher Publisher, store Store, c Cache, cacheTTL time.Duration, fault Fault) *Handler {
-	return &Handler{payments: payments, publisher: publisher, store: store, cache: c, cacheTTL: cacheTTL, fault: fault}
+// NewHandler constructs an order Handler backed by the given persistence store
+// and cache (with the given cache TTL). The fault toggle is off by default (a
+// zero Fault); it is flipped only for the demo.
+func NewHandler(store Store, c Cache, cacheTTL time.Duration, fault Fault) *Handler {
+	return &Handler{store: store, cache: c, cacheTTL: cacheTTL, fault: fault}
 }
 
 // Register wires the order Handler onto a gRPC server.
@@ -89,12 +84,14 @@ func (h *Handler) Register(srv *grpc.Server) {
 // tracer names the instrumentation scope for order-svc-authored spans.
 var tracer = otel.Tracer("order-svc")
 
-// CreateOrder validates the request, creates an order id, charges it via the
-// downstream payment service (sync gRPC), then publishes order.created to NATS
-// so inventory-svc and notification-svc can fan out asynchronously.
+// CreateOrder validates the request, creates an order id, and persists the order
+// PENDING together with a saga.inventory.reserve command in the transactional
+// outbox — one atomic commit. It returns immediately with the PENDING order; the
+// saga coordinator (over JetStream) drives it to CONFIRMED or CANCELLED. There is
+// no synchronous payment charge on this path any more.
 func (h *Handler) CreateOrder(ctx context.Context, req *orderv1.CreateOrderRequest) (*orderv1.CreateOrderResponse, error) {
 	// Injected-fault gate (task 15, R6/R7). Runs BEFORE any side effect so a
-	// gateway retry cannot double-charge in the demoed failure mode.
+	// gateway retry cannot double-enqueue in the demoed failure mode.
 	if h.fault.Enabled {
 		switch h.fault.Mode {
 		case "hang":
@@ -119,49 +116,73 @@ func (h *Handler) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 
 	orderID := newID("ord")
 
-	charge, err := h.payments.Charge(ctx, &paymentv1.ChargeRequest{
-		OrderId:     orderID,
-		CustomerId:  req.GetCustomerId(),
-		AmountCents: req.GetAmountCents(),
-	})
+	outboxRow, err := h.buildReserveOutbox(ctx, orderID, req)
 	if err != nil {
-		slog.LogAttrs(ctx, slog.LevelError, "downstream charge failed",
+		slog.LogAttrs(ctx, slog.LevelError, "building saga-start command failed",
 			slog.String("order_id", orderID),
 			slog.Any("err", err),
 		)
-		// Preserve the downstream gRPC status code for the caller.
-		return nil, status.Errorf(status.Code(err), "charging order %s: %s", orderID, err)
+		return nil, status.Errorf(codes.Internal, "starting order %s", orderID)
 	}
 
-	if err := h.store.Insert(ctx, Order{
+	order := Order{
 		ID:          orderID,
 		CustomerID:  req.GetCustomerId(),
 		AmountCents: req.GetAmountCents(),
-		Status:      "CONFIRMED",
-		PaymentID:   charge.GetPaymentId(),
-	}); err != nil {
-		slog.LogAttrs(ctx, slog.LevelError, "persisting order failed",
+		Status:      events.StatusPending,
+	}
+	if err := h.store.InsertWithOutbox(ctx, order, outboxRow); err != nil {
+		slog.LogAttrs(ctx, slog.LevelError, "persisting pending order failed",
 			slog.String("order_id", orderID),
 			slog.Any("err", err),
 		)
 		return nil, status.Errorf(codes.Internal, "persisting order %s", orderID)
 	}
 
-	h.publishOrderCreated(ctx, events.OrderCreated{
-		OrderID:     orderID,
-		CustomerID:  req.GetCustomerId(),
-		AmountCents: req.GetAmountCents(),
-	})
-
-	slog.LogAttrs(ctx, slog.LevelInfo, "order created",
+	slog.LogAttrs(ctx, slog.LevelInfo, "order accepted (pending)",
 		slog.String("order_id", orderID),
-		slog.String("payment_id", charge.GetPaymentId()),
+		slog.String("status", events.StatusPending),
 	)
 
 	return &orderv1.CreateOrderResponse{
-		OrderId:   orderID,
-		PaymentId: charge.GetPaymentId(),
-		Status:    "CONFIRMED",
+		OrderId: orderID,
+		Status:  events.StatusPending,
+	}, nil
+}
+
+// buildReserveOutbox builds the saga-start outbox row: a saga.inventory.reserve
+// command carrying the order facts, with the live W3C traceparent injected into
+// the (marshalled) NATS headers so the relay-published command and every saga
+// step continue the same distributed trace.
+func (h *Handler) buildReserveOutbox(ctx context.Context, orderID string, req *orderv1.CreateOrderRequest) (OutboxRow, error) {
+	_, span := tracer.Start(ctx, "enqueue "+events.SubjectReserveInventory,
+		trace.WithSpanKind(trace.SpanKindProducer))
+	defer span.End()
+
+	payload, err := json.Marshal(events.ReserveInventory{
+		OrderID:  orderID,
+		SKU:      req.GetSku(),
+		Quantity: req.GetQuantity(),
+	})
+	if err != nil {
+		span.RecordError(err)
+		return OutboxRow{}, err
+	}
+
+	header := make(nats.Header)
+	// span context (this producer span) carries the trace; inject it so consumers continue it.
+	otel.GetTextMapPropagator().Inject(trace.ContextWithSpan(ctx, span), natsx.HeaderCarrier(header))
+	headers, err := marshalHeader(header)
+	if err != nil {
+		span.RecordError(err)
+		return OutboxRow{}, err
+	}
+
+	return OutboxRow{
+		ID:      newID("obx"),
+		Subject: events.SubjectReserveInventory,
+		Headers: headers,
+		Payload: payload,
 	}, nil
 }
 
@@ -193,42 +214,21 @@ func (h *Handler) GetOrder(ctx context.Context, req *orderv1.GetOrderRequest) (*
 	}, nil
 }
 
-// publishOrderCreated emits the order.created event inside a child PRODUCER span
-// and injects the live W3C traceparent into the NATS header so both async
-// consumers continue the same distributed trace. A publish failure is logged,
-// not surfaced: the order + payment already succeeded.
-func (h *Handler) publishOrderCreated(ctx context.Context, evt events.OrderCreated) {
-	ctx, span := tracer.Start(ctx, "publish "+events.SubjectOrderCreated,
-		trace.WithSpanKind(trace.SpanKindProducer),
-		trace.WithAttributes(
-			attribute.String("messaging.system", "nats"),
-			attribute.String("messaging.destination.name", events.SubjectOrderCreated),
-			attribute.String("messaging.operation", "publish"),
-		),
-	)
-	defer span.End()
-
-	body, err := json.Marshal(evt)
-	if err != nil {
-		span.RecordError(err)
-		slog.LogAttrs(ctx, slog.LevelError, "marshalling order.created", slog.Any("err", err))
-		return
-	}
-
-	header := make(nats.Header)
-	otel.GetTextMapPropagator().Inject(ctx, natsx.HeaderCarrier(header))
-
-	if err := h.publisher.Publish(ctx, events.SubjectOrderCreated, header, body); err != nil {
-		span.RecordError(err)
-		slog.LogAttrs(ctx, slog.LevelError, "publishing order.created",
-			slog.String("order_id", evt.OrderID),
-			slog.Any("err", err),
-		)
-	}
-}
-
 func newID(prefix string) string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
 	return prefix + "_" + hex.EncodeToString(b[:])
+}
+
+// marshalHeader serializes a nats.Header (a map[string][]string) to JSON bytes
+// for the outbox Headers column. It mirrors the platform outbox relay's decode
+// format exactly so the header set — including the W3C traceparent — round-trips
+// to the relay. The feature cannot import the platform outbox package (depguard),
+// hence this local twin of its MarshalHeader.
+func marshalHeader(h nats.Header) ([]byte, error) {
+	data, err := json.Marshal(map[string][]string(h))
+	if err != nil {
+		return nil, fmt.Errorf("marshalling nats header: %w", err)
+	}
+	return data, nil
 }

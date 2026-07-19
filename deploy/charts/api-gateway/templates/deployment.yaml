@@ -38,6 +38,11 @@ spec:
               value: {{ .Values.config.resilience.breakerThreshold | quote }}
             - name: APP_RESILIENCE_BREAKER_TIMEOUT
               value: {{ .Values.config.resilience.breakerTimeout | quote }}
+            # Global inbound rate limiter (R6); probes are exempt in code.
+            - name: APP_RATE_LIMIT_RPS
+              value: {{ .Values.config.rateLimit.rps | quote }}
+            - name: APP_RATE_LIMIT_BURST
+              value: {{ .Values.config.rateLimit.burst | quote }}
             # Demo credential materialised by ESO (task 15, R5). Absent until the
             # ExternalSecret has synced; api-gateway tolerates an empty value.
             - name: APP_DOWNSTREAM_TOKEN

@@ -39,21 +39,42 @@ func (f *fakeCache) Set(_ context.Context, key, value string, _ time.Duration) e
 	return nil
 }
 
-// fakeStore is a hand-written Store fake counting GetByID calls.
+// insertedRow records one InsertWithOutbox call for assertions.
+type insertedRow struct {
+	order  Order
+	outbox OutboxRow
+}
+
+// fakeStore is a hand-written Store + StatusStore fake. It records inserted
+// order/outbox pairs and status updates so tests can assert saga transitions.
 type fakeStore struct {
-	orders   map[string]Order
-	getCalls int
+	orders    map[string]Order
+	inserted  []insertedRow
+	updates   []statusUpdate
+	getCalls  int
+	getByIDFn func(id string) (Order, error)
+}
+
+// statusUpdate records one UpdateStatus call.
+type statusUpdate struct {
+	id        string
+	status    string
+	paymentID string
 }
 
 func newFakeStore() *fakeStore { return &fakeStore{orders: map[string]Order{}} }
 
-func (f *fakeStore) Insert(_ context.Context, o Order) error {
+func (f *fakeStore) InsertWithOutbox(_ context.Context, o Order, ob OutboxRow) error {
 	f.orders[o.ID] = o
+	f.inserted = append(f.inserted, insertedRow{order: o, outbox: ob})
 	return nil
 }
 
 func (f *fakeStore) GetByID(_ context.Context, id string) (Order, error) {
 	f.getCalls++
+	if f.getByIDFn != nil {
+		return f.getByIDFn(id)
+	}
 	o, ok := f.orders[id]
 	if !ok {
 		return Order{}, ErrNotFound
@@ -61,8 +82,22 @@ func (f *fakeStore) GetByID(_ context.Context, id string) (Order, error) {
 	return o, nil
 }
 
+func (f *fakeStore) UpdateStatus(_ context.Context, id, status, paymentID string) error {
+	f.updates = append(f.updates, statusUpdate{id: id, status: status, paymentID: paymentID})
+	o, ok := f.orders[id]
+	if !ok {
+		return ErrNotFound
+	}
+	o.Status = status
+	if paymentID != "" {
+		o.PaymentID = paymentID
+	}
+	f.orders[id] = o
+	return nil
+}
+
 func newHandlerForTest(store Store, c Cache) *Handler {
-	return NewHandler(nil, nil, store, c, time.Minute, Fault{})
+	return NewHandler(store, c, time.Minute, Fault{})
 }
 
 func TestGet_CacheMiss_LoadsFromStoreAndPopulatesCache(t *testing.T) {
@@ -82,6 +117,30 @@ func TestGet_CacheMiss_LoadsFromStoreAndPopulatesCache(t *testing.T) {
 	var cached Order
 	require.NoError(t, json.Unmarshal([]byte(c.data[cacheKey("ord_1")]), &cached))
 	require.Equal(t, want, cached)
+}
+
+func TestGet_CacheMiss_NonTerminalOrder_NotCached(t *testing.T) {
+	// A still-advancing order (PENDING/RESERVED/CHARGED) must NOT be cached: the
+	// saga coordinator updates its status in Postgres without touching this cache,
+	// so caching it would serve a stale status to the polling client until TTL.
+	for _, st := range []string{"PENDING", "RESERVED", "CHARGED"} {
+		t.Run(st, func(t *testing.T) {
+			store := newFakeStore()
+			want := Order{ID: "ord_x", CustomerID: "cust_x", AmountCents: 900, Status: st}
+			store.orders[want.ID] = want
+			c := newFakeCache()
+			h := newHandlerForTest(store, c)
+
+			got, err := h.get(context.Background(), "ord_x")
+
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+			require.Equal(t, 1, store.getCalls, "miss must load from the store")
+			require.Equal(t, 0, c.setHits, "a non-terminal order must not be cached")
+			_, cached := c.data[cacheKey("ord_x")]
+			require.False(t, cached, "non-terminal order must not be written to the cache")
+		})
+	}
 }
 
 func TestGet_CacheHit_SkipsStore(t *testing.T) {

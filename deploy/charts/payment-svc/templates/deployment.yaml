@@ -26,6 +26,17 @@ spec:
               value: {{ .Values.config.serverPort | quote }}
             - name: APP_OTEL_ENDPOINT
               value: {{ .Values.config.otelEndpoint | quote }}
+            - name: APP_NATS_URL
+              value: {{ .Values.config.natsURL | quote }}
+            - name: APP_JET_STREAM_STREAM
+              value: {{ .Values.config.jetStream.stream | quote }}
+            - name: APP_JET_STREAM_CONSUMER
+              value: {{ .Values.config.jetStream.consumer | quote }}
+            # Compensation-demo fault toggle (off by default).
+            - name: APP_FAULT_ENABLED
+              value: {{ .Values.config.fault.enabled | quote }}
+            - name: APP_FAULT_MODE
+              value: {{ .Values.config.fault.mode | quote }}
           startupProbe:
             grpc:
               port: {{ .Values.config.serverPort }}

@@ -16,6 +16,17 @@ type Settings struct {
 	OTEL struct {
 		Endpoint string
 	}
+	NATS struct {
+		URL string
+	}
+	JetStream struct {
+		Stream   string
+		Consumer string
+	} `split_words:"true"`
+	Fault struct {
+		Enabled bool
+		Mode    string
+	}
 }
 
 // Load reads configuration from APP_* environment variables and validates it.
@@ -36,6 +47,15 @@ func (s Settings) validate() error {
 	}
 	if s.OTEL.Endpoint == "" {
 		return errors.New("APP_OTEL_ENDPOINT is required")
+	}
+	if s.NATS.URL == "" {
+		return errors.New("APP_NATS_URL is required")
+	}
+	if s.JetStream.Stream == "" {
+		return errors.New("APP_JET_STREAM_STREAM is required")
+	}
+	if s.JetStream.Consumer == "" {
+		return errors.New("APP_JET_STREAM_CONSUMER is required")
 	}
 	return nil
 }

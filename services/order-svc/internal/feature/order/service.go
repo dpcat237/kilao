@@ -9,6 +9,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/dpcat237/kilao/pkg/events"
 )
 
 // cacheKey returns the Redis key an order is cached under.
@@ -44,11 +46,18 @@ func (h *Handler) get(ctx context.Context, id string) (Order, error) {
 		return Order{}, fmt.Errorf("loading order %s: %w", id, err)
 	}
 
-	if body, mErr := json.Marshal(o); mErr == nil {
-		if sErr := h.cache.Set(ctx, cacheKey(id), string(body), h.cacheTTL); sErr != nil {
-			// A cache-population failure must not fail the read.
-			slog.LogAttrs(ctx, slog.LevelWarn, "populating cache failed",
-				slog.String("order_id", id), slog.Any("err", sErr))
+	// Only cache orders in an immutable terminal state. A PENDING/RESERVED/CHARGED
+	// order is still advancing through the saga (its status is updated in Postgres
+	// by the coordinator, which does not touch this cache), so caching it would
+	// serve a stale status to the client polling GET until the TTL expires.
+	// CONFIRMED/CANCELLED never change again, so they are safe to cache.
+	if o.Status == events.StatusConfirmed || o.Status == events.StatusCancelled {
+		if body, mErr := json.Marshal(o); mErr == nil {
+			if sErr := h.cache.Set(ctx, cacheKey(id), string(body), h.cacheTTL); sErr != nil {
+				// A cache-population failure must not fail the read.
+				slog.LogAttrs(ctx, slog.LevelWarn, "populating cache failed",
+					slog.String("order_id", id), slog.Any("err", sErr))
+			}
 		}
 	}
 

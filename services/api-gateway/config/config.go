@@ -32,6 +32,13 @@ type Settings struct {
 	// DownstreamToken is a demo credential materialised by ESO (R5), consumed via
 	// secretKeyRef. It is a secret and must never be logged.
 	DownstreamToken string `split_words:"true"`
+	// RateLimit bounds inbound request throughput with a single global
+	// token-bucket limiter (R6): RPS is the sustained rate, Burst the bucket
+	// depth. Env: APP_RATE_LIMIT_RPS / APP_RATE_LIMIT_BURST.
+	RateLimit struct {
+		RPS   float64
+		Burst int
+	} `split_words:"true"`
 }
 
 // Load reads configuration from APP_* environment variables and validates it.
@@ -70,6 +77,12 @@ func (s Settings) validate() error {
 	}
 	if s.Resilience.BreakerTimeout <= 0 {
 		return errors.New("APP_RESILIENCE_BREAKER_TIMEOUT must be a positive duration")
+	}
+	if s.RateLimit.RPS <= 0 {
+		return errors.New("APP_RATE_LIMIT_RPS must be a positive rate")
+	}
+	if s.RateLimit.Burst <= 0 {
+		return errors.New("APP_RATE_LIMIT_BURST must be a positive integer")
 	}
 	// DownstreamToken is demo config: absence is tolerated but warned (the ESO
 	// Secret may not have materialised yet). Its value is never logged.

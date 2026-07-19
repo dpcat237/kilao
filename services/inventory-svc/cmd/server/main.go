@@ -14,11 +14,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dpcat237/kilao/pkg/events"
 	"github.com/dpcat237/kilao/pkg/otel"
 	"github.com/dpcat237/kilao/services/inventory-svc/config"
 	"github.com/dpcat237/kilao/services/inventory-svc/internal/feature/reservation"
 	"github.com/dpcat237/kilao/services/inventory-svc/internal/platform/httpserver"
 	"github.com/dpcat237/kilao/services/inventory-svc/internal/platform/jetstream"
+	"github.com/dpcat237/kilao/services/inventory-svc/internal/platform/natsclient"
 )
 
 const serviceName = "inventory-svc"
@@ -51,13 +53,20 @@ func run() error {
 		}
 	}()
 
-	consumer, cons, err := jetstream.Setup(ctx, cfg.NATS.URL, serviceName, cfg.JetStream.Stream, cfg.JetStream.Consumer)
+	publisher, closePublisher, err := natsclient.New(cfg.NATS.URL, serviceName+"-publisher")
+	if err != nil {
+		return fmt.Errorf("setting up nats publisher: %w", err)
+	}
+	defer closePublisher()
+
+	filterSubjects := []string{events.SubjectReserveInventory, events.SubjectReleaseInventory}
+	consumer, cons, err := jetstream.Setup(ctx, cfg.NATS.URL, serviceName, cfg.JetStream.Stream, filterSubjects, cfg.JetStream.Consumer)
 	if err != nil {
 		return fmt.Errorf("setting up jetstream consumer: %w", err)
 	}
 	defer consumer.Stop()
 
-	if err := consumer.Start(cons, reservation.NewHandler()); err != nil {
+	if err := consumer.Start(cons, reservation.NewHandler(publisher)); err != nil {
 		return fmt.Errorf("starting consumer: %w", err)
 	}
 

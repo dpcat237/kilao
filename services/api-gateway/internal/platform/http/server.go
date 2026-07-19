@@ -14,9 +14,10 @@ type Registrar interface {
 }
 
 // NewHandler builds the root HTTP handler: health endpoints plus every feature
-// route, wrapped in otelhttp so inbound requests start a trace that propagates
-// to downstream gRPC calls.
-func NewHandler(features ...Registrar) http.Handler {
+// route, protected by a global rate limiter (rps/burst, probes exempt) and
+// wrapped in otelhttp so inbound requests — including 429s — start a trace that
+// propagates to downstream gRPC calls.
+func NewHandler(rps float64, burst int, features ...Registrar) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -32,5 +33,7 @@ func NewHandler(features ...Registrar) http.Handler {
 		f.Register(mux)
 	}
 
-	return otelhttp.NewHandler(mux, "api-gateway")
+	// Rate-limit INSIDE otel so the limiter sees business routes while otel
+	// still spans every request (including rejected 429s).
+	return otelhttp.NewHandler(RateLimit(mux, rps, burst), "api-gateway")
 }

@@ -1,9 +1,11 @@
 // Command server is the payment-svc composition root: it loads config, wires
-// tracing, the gRPC server, and the payment feature, then serves until signalled.
+// tracing, the gRPC server (sync Charge RPC), and the NATS/JetStream saga charge
+// consumer, then serves both until signalled.
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -11,10 +13,13 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/dpcat237/kilao/pkg/events"
 	"github.com/dpcat237/kilao/pkg/otel"
 	"github.com/dpcat237/kilao/services/payment-svc/config"
 	"github.com/dpcat237/kilao/services/payment-svc/internal/feature/payment"
 	"github.com/dpcat237/kilao/services/payment-svc/internal/platform/grpcserver"
+	"github.com/dpcat237/kilao/services/payment-svc/internal/platform/jetstream"
+	"github.com/dpcat237/kilao/services/payment-svc/internal/platform/natsclient"
 )
 
 const serviceName = "payment-svc"
@@ -47,6 +52,24 @@ func run() error {
 		}
 	}()
 
+	publisher, closePublisher, err := natsclient.New(cfg.NATS.URL, serviceName+"-publisher")
+	if err != nil {
+		return fmt.Errorf("setting up nats publisher: %w", err)
+	}
+	defer closePublisher()
+
+	filterSubjects := []string{events.SubjectChargePayment}
+	consumer, cons, err := jetstream.Setup(ctx, cfg.NATS.URL, serviceName, cfg.JetStream.Stream, filterSubjects, cfg.JetStream.Consumer)
+	if err != nil {
+		return fmt.Errorf("setting up jetstream consumer: %w", err)
+	}
+	defer consumer.Stop()
+
+	chargeHandler := payment.NewChargeHandler(publisher, payment.Fault{Enabled: cfg.Fault.Enabled, Mode: cfg.Fault.Mode})
+	if err := consumer.Start(cons, chargeHandler); err != nil {
+		return fmt.Errorf("starting consumer: %w", err)
+	}
+
 	srv := grpcserver.New()
 	payment.NewHandler().Register(srv)
 
@@ -58,17 +81,22 @@ func run() error {
 
 	serveErr := make(chan error, 1)
 	go func() {
-		slog.LogAttrs(ctx, slog.LevelInfo, "payment-svc serving", slog.String("addr", addr))
+		slog.LogAttrs(ctx, slog.LevelInfo, "payment-svc serving",
+			slog.String("addr", addr),
+			slog.String("nats_url", cfg.NATS.URL),
+			slog.String("stream", cfg.JetStream.Stream),
+			slog.String("consumer", cfg.JetStream.Consumer),
+		)
 		serveErr <- srv.Serve(lis)
 	}()
 
 	select {
 	case <-ctx.Done():
-		slog.Info("shutdown signal received, stopping gRPC server")
+		slog.Info("shutdown signal received, stopping payment-svc")
 		srv.GracefulStop()
 		return nil
 	case err := <-serveErr:
-		if err != nil {
+		if err != nil && !errors.Is(err, net.ErrClosed) {
 			return fmt.Errorf("serving gRPC: %w", err)
 		}
 		return nil
