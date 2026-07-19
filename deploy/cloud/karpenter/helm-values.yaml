@@ -1,0 +1,25 @@
+# Real Karpenter controller Helm values (task 18, R18.4) — the day-2 add-on on EKS (NOT in base
+# Terraform). Install after `terraform apply` in terraform/eks/ (which creates the IAM role + SQS):
+#
+#   helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter \
+#     --version 1.1.1 -n kube-system -f deploy/cloud/karpenter/helm-values.yaml \
+#     --set settings.clusterName="$(terraform -chdir=terraform/eks output -raw cluster_name)" \
+#     --set settings.interruptionQueue="$(terraform -chdir=terraform/eks output -raw karpenter_queue_name)" \
+#     --set "serviceAccount.annotations.eks\.amazonaws\.com/role-arn=$(terraform -chdir=terraform/eks output -raw karpenter_iam_role_arn)"
+#
+# Then apply ec2nodeclass.yaml + nodepool.yaml. See docs/runbooks/04-cloud-graduation.md.
+settings:
+  clusterName: kilao        # overridden by --set from the terraform output
+  # interruptionQueue: set via --set from terraform output karpenter_queue_name
+
+serviceAccount:
+  annotations: {}           # set eks.amazonaws.com/role-arn via --set to terraform output karpenter_iam_role_arn
+
+controller:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi

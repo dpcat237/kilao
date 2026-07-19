@@ -1,0 +1,38 @@
+name: terraform-validate
+
+# Credential-free static gate for the cloud-graduation IaC (task 18): fmt + init(-backend=false) +
+# validate + tflint, per module. Needs network to the provider registry only — NOT cloud credentials.
+# Path-scoped so it never gates non-terraform changes.
+on:
+  push:
+    paths:
+      - 'terraform/**'
+      - '.github/workflows/terraform-validate.yml'
+  pull_request:
+    paths:
+      - 'terraform/**'
+      - '.github/workflows/terraform-validate.yml'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [terraform/eks, terraform/gke]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: terraform fmt
+        run: terraform -chdir=${{ matrix.dir }} fmt -check -recursive
+      - name: terraform init (no backend, no creds)
+        run: terraform -chdir=${{ matrix.dir }} init -backend=false
+      - name: terraform validate
+        run: terraform -chdir=${{ matrix.dir }} validate
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.53.0
+      - name: tflint
+        run: tflint --chdir=${{ matrix.dir }}

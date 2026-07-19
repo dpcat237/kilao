@@ -1,0 +1,71 @@
+# Cloud deploy overlay (task 18, R18.3). Reuses the SAME charts as deploy/helmfile.yaml, layering
+# deploy/values-cloud/* for cloud image registries + real cost. deploy/helmfile.yaml and every
+# deploy/charts/* stay BYTE-FOR-BYTE UNCHANGED (enforced by `git diff --exit-code`).
+#
+# Scoped to only the image/cost-bearing releases (5 services + functions + opencost) — the rest of the
+# platform (NATS, observability, traefik, data, ...) deploys from the base helmfile unchanged. Helmfile
+# can't layer per-release values onto releases defined in an included sub-helmfile, so these ~8 releases
+# are re-declared here pointing at the same charts; the base file is the source of truth for everything else.
+#
+# Usage (gated — see docs/runbooks/04-cloud-graduation.md), AFTER `aws eks update-kubeconfig`:
+#   helmfile -f deploy/helmfile.yaml apply           # platform + base app releases (kind-agnostic)
+#   helmfile -f deploy/helmfile-cloud.yaml apply      # re-apply the image/cost releases with cloud values
+# (Replace REGISTRY_PLACEHOLDER/REPLACE_WITH_IMMUTABLE_TAG in deploy/values-cloud/* first.)
+
+repositories:
+  - name: opencost
+    url: https://opencost.github.io/opencost-helm-chart
+
+releases:
+  - name: payment-svc
+    namespace: kilao
+    createNamespace: true
+    chart: charts/payment-svc
+    values:
+      - values-cloud/payment-svc.yaml
+
+  - name: order-svc
+    namespace: kilao
+    createNamespace: true
+    chart: charts/order-svc
+    values:
+      - values-cloud/order-svc.yaml
+
+  - name: inventory-svc
+    namespace: kilao
+    createNamespace: true
+    chart: charts/inventory-svc
+    values:
+      - values-cloud/inventory-svc.yaml
+
+  - name: notification-svc
+    namespace: kilao
+    createNamespace: true
+    chart: charts/notification-svc
+    values:
+      - values-cloud/notification-svc.yaml
+
+  - name: api-gateway
+    namespace: kilao
+    createNamespace: true
+    chart: charts/api-gateway
+    values:
+      - values-cloud/api-gateway.yaml
+
+  - name: functions
+    namespace: kilao
+    createNamespace: true
+    chart: charts/functions
+    values:
+      - values-cloud/functions.yaml
+
+  - name: opencost
+    namespace: observability
+    createNamespace: true
+    chart: opencost/opencost
+    version: 2.5.27
+    # The cost-dashboard postsync hook + `needs: kube-prometheus-stack` live in the BASE
+    # deploy/helmfile.yaml (applied first per runbook 04 step 3) — not duplicated here.
+    values:
+      - values/opencost.yaml        # base (task 10)
+      - values-cloud/opencost.yaml  # real-cost override (task 18)

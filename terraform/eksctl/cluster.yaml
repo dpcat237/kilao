@@ -1,0 +1,30 @@
+# eksctl quick-path (task 18, R18.2) — the imperative-CLI contrast to the declarative Terraform in
+# terraform/eks/. Provisions a throwaway EKS cluster; the same deploy/ charts deploy unchanged (R18.3).
+#   Create:   eksctl create cluster -f terraform/eksctl/cluster.yaml
+#   Teardown: eksctl delete  cluster -f terraform/eksctl/cluster.yaml   (R18.6 — removes all resources)
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: kilao-eksctl
+  region: eu-west-1
+  version: "1.31"
+  tags:
+    app.kubernetes.io/part-of: kilao
+    kilao.dev/managed-by: eksctl
+    kilao.dev/task: "18"
+
+# Small + spot to cap spend (Karpenter is the Terraform path's day-2 add-on; this quick-path uses a
+# plain managed nodegroup for the imperative contrast).
+managedNodeGroups:
+  - name: bootstrap
+    instanceTypes: ["t3.large"]
+    spot: true
+    desiredCapacity: 2
+    minSize: 1
+    maxSize: 3
+    volumeSize: 20
+
+# OIDC lets add-ons (e.g. External Secrets, LB controller) use IRSA — mirrors the Terraform path.
+iam:
+  withOIDC: true

@@ -11,6 +11,9 @@ set -euo pipefail
 HELMFILE_VERSION="${HELMFILE_VERSION:-0.171.0}"
 CLOUD_PROVIDER_KIND_VERSION="${CLOUD_PROVIDER_KIND_VERSION:-0.11.1}"
 KUBECTL_COST_VERSION="${KUBECTL_COST_VERSION:-0.6.6}"
+# Cloud graduation CLIs (task 18) — cloud-only; the local kind flow never needs these.
+TERRAFORM_VERSION="${TERRAFORM_VERSION:-1.9.8}"
+EKSCTL_VERSION="${EKSCTL_VERSION:-0.199.0}"
 BIN_DIR="${BIN_DIR:-/usr/local/bin}"
 
 need() { command -v "$1" >/dev/null 2>&1; }
@@ -52,6 +55,19 @@ install_macos() {
   need ko                  || pkgs+=(ko)                    # builds the Karpenter kwok image into kind (task 12)
   if [ ${#pkgs[@]} -gt 0 ]; then echo ">> brew install ${pkgs[*]}"; brew install "${pkgs[@]}"; fi
   install_kubectl_cost   # OpenCost allocation CLI (task 10) — krew plugin or release binary
+  install_cloud_clis_macos  # cloud graduation CLIs (task 18)
+}
+
+# Cloud graduation CLIs (task 18): terraform (HashiCorp tap — BUSL formula left homebrew-core),
+# awscli, eksctl, tflint, gcloud (cask). Cloud-only; guarded so a local-only dev can skip them.
+install_cloud_clis_macos() {
+  need terraform || { echo ">> brew install hashicorp/tap/terraform"; brew tap hashicorp/tap >/dev/null 2>&1 || true; brew install hashicorp/tap/terraform; }
+  local cloudpkgs=()
+  need aws    || cloudpkgs+=(awscli)
+  need eksctl || cloudpkgs+=(eksctl)
+  need tflint || cloudpkgs+=(tflint)
+  if [ ${#cloudpkgs[@]} -gt 0 ]; then echo ">> brew install ${cloudpkgs[*]}"; brew install "${cloudpkgs[@]}"; fi
+  need gcloud || { echo ">> brew install --cask google-cloud-sdk"; brew install --cask google-cloud-sdk || echo "   (install gcloud manually if the cask is unavailable)"; }
 }
 
 # Ubuntu 26.04 — arch-aware binary installs (no reliance on distro apt repos, which
@@ -112,6 +128,26 @@ install_ubuntu() {
     else echo ">> WARN: install 'ko' (github.com/google/ko) — needed by 'make karpenter-kwok'"; fi
   fi
 
+  # Cloud graduation CLIs (task 18) — cloud-only. terraform/eksctl pinned binaries; tflint via its
+  # install script; aws/gcloud left as a documented manual step (large vendor installers).
+  if ! need terraform; then
+    need unzip || { sudo apt-get update -y && sudo apt-get install -y unzip; }
+    echo ">> installing terraform ${TERRAFORM_VERSION} ($a)"
+    curl -fsSLo /tmp/terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${a}.zip"
+    unzip -o /tmp/terraform.zip -d /tmp >/dev/null && sudo install -m 0755 /tmp/terraform "${BIN_DIR}/terraform"
+  fi
+  if ! need tflint; then
+    echo ">> installing tflint"
+    curl -fsSL https://raw.githubusercontent.com/terraform-linters/tflint/master/install_linux.sh | bash
+  fi
+  if ! need eksctl; then
+    echo ">> installing eksctl ${EKSCTL_VERSION} ($a)"
+    curl -fsSLo /tmp/eksctl.tgz "https://github.com/eksctl-io/eksctl/releases/download/v${EKSCTL_VERSION}/eksctl_Linux_${a}.tar.gz"
+    tar -xzf /tmp/eksctl.tgz -C /tmp eksctl && sudo install -m 0755 /tmp/eksctl "${BIN_DIR}/eksctl"
+  fi
+  need aws    || echo ">> WARN: install AWS CLI v2 — https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
+  need gcloud || echo ">> WARN: install Google Cloud SDK — https://cloud.google.com/sdk/docs/install"
+
   echo ">> NOTE: a container engine (Docker or Podman) must be installed and running separately on Ubuntu."
   echo ">> NOTE: the full observability stack (task 5) needs a lot of RAM. On macOS set Docker"
   echo "         Desktop memory to >=16 GiB; on Ubuntu the engine uses host RAM directly, so run"
@@ -125,4 +161,4 @@ case "$(uname -s)" in
 esac
 
 echo ">> toolchain status:"
-for t in docker kind kubectl helm helmfile cloud-provider-kind kubectl-cost ko; do printf "   %-20s %s\n" "$t" "$(command -v "$t" || echo MISSING)"; done
+for t in docker kind kubectl helm helmfile cloud-provider-kind kubectl-cost ko terraform tflint eksctl aws gcloud; do printf "   %-20s %s\n" "$t" "$(command -v "$t" || echo MISSING)"; done

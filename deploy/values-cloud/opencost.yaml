@@ -1,0 +1,19 @@
+# Cloud REAL-COST overlay for OpenCost (task 18, R18.5). Layered OVER deploy/values/opencost.yaml by
+# deploy/helmfile-cloud.yaml — turns OFF the task-10 synthetic prices and turns ON real cloud rates.
+#
+# CAVEAT (document, do NOT solve — out of scope): OpenCost can't reconcile savings-plans /
+# committed-use discounts, so these numbers still diverge from an enterprise bill. [tasks/2 §F]
+opencost:
+  # Disable the synthetic custom pricing from task 10.
+  customPricing:
+    enabled: false
+
+  # AWS path: OpenCost reads the Cost & Usage Report (CUR) via a cloud-integration Secret.
+  # Create the Secret from your CUR/Athena (or S3) config and reference it here. Example shape:
+  #   cloudIntegrationSecret: cloud-integration            # kubectl-created Secret (not committed)
+  # For GCP/GKE instead: wire BigQuery Billing export and set the GCP integration in that Secret.
+  cloudCost:
+    enabled: true
+  # cloudIntegrationSecret: cloud-integration   # uncomment + create the Secret for a live run
+
+  # EKS Kubecost bundle waives the free-tier spend cap (tasks/2 §F) — use it if you prefer Kubecost.

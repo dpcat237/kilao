@@ -22,6 +22,7 @@ Rendered natively by GitHub; validated in CI by [`scripts/docs-render-check.sh`]
 - [01 — Add a Go microservice](runbooks/01-add-a-go-microservice.md)
 - [02 — Add a Knative serverless function](runbooks/02-add-a-knative-function.md)
 - [03 — See traceability + run the test-case flow in Jaeger](runbooks/03-traceability-in-jaeger.md)
+- [04 — Cloud graduation (EKS) + teardown](runbooks/04-cloud-graduation.md)
 
 ## Architecture Decision Records (ADRs)
 
