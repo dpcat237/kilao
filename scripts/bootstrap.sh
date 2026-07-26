@@ -14,6 +14,9 @@ KUBECTL_COST_VERSION="${KUBECTL_COST_VERSION:-0.6.6}"
 # Cloud graduation CLIs (task 18) — cloud-only; the local kind flow never needs these.
 TERRAFORM_VERSION="${TERRAFORM_VERSION:-1.9.8}"
 EKSCTL_VERSION="${EKSCTL_VERSION:-0.199.0}"
+# Go toolchain (task 19, Ubuntu only) — pinned to match GOVULN_TOOLCHAIN in the Makefile
+# and every module's go.mod. macOS assumes Go is already installed by the developer.
+GO_VERSION="${GO_VERSION:-1.26.5}"
 BIN_DIR="${BIN_DIR:-/usr/local/bin}"
 
 need() { command -v "$1" >/dev/null 2>&1; }
@@ -104,6 +107,39 @@ install_ubuntu() {
     helm plugin list 2>/dev/null | grep -q diff || helm plugin install https://github.com/databus23/helm-diff || true
   fi
 
+  # Docker (task 19): the container engine kind's nodes run in. Guard on the PACKAGE,
+  # not the CLI — a stray Docker CLI (e.g. from an unrelated snap install) can satisfy
+  # `need docker` with no daemon and no docker.io package, which would then break the
+  # `systemctl enable --now docker` call below (no docker.service unit to enable).
+  # docker-buildx is required too: the service Dockerfiles use BuildKit's
+  # `--mount=type=cache` syntax, which the legacy (non-BuildKit) builder in plain
+  # docker.io rejects with "the --mount option requires BuildKit" — reproduced live
+  # on this host's first `make deploy` run before this package was added.
+  if ! dpkg -s docker.io >/dev/null 2>&1 || ! dpkg -s docker-buildx >/dev/null 2>&1; then
+    echo ">> installing docker.io + docker-buildx"
+    sudo apt-get update -y && sudo apt-get install -y docker.io docker-buildx
+  fi
+  sudo systemctl enable --now docker
+  if ! id -nG "$(whoami)" | grep -qw docker; then
+    echo ">> adding $(whoami) to the docker group"
+    sudo usermod -aG docker "$(whoami)"
+    echo "   NOTE: log out/in (or run 'newgrp docker') for this to take effect in your current shell."
+    echo "   NOTE: docker-group membership is root-equivalent — a well-known Docker caveat."
+  fi
+
+  # Go toolchain (task 19): needed to build the services and for the go-install paths
+  # below (cloud-provider-kind, ko). Skip if a recent-enough Go is already present.
+  if ! go version 2>/dev/null | grep -q 'go1\.\(2[6-9]\|[3-9][0-9]\)'; then
+    echo ">> installing go ${GO_VERSION} ($a)"
+    curl -fsSLo /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${a}.tar.gz"
+    sudo rm -rf /usr/local/go
+    sudo tar -C /usr/local -xzf /tmp/go.tgz
+    if [ ! -f /etc/profile.d/go.sh ]; then
+      echo 'export PATH=$PATH:/usr/local/go/bin' | sudo tee /etc/profile.d/go.sh >/dev/null
+    fi
+    export PATH="$PATH:/usr/local/go/bin"
+  fi
+
   # cloud-provider-kind — local LoadBalancer for kind (task 9, `make lb`). Prefer
   # `go install` when Go is present; otherwise fetch the pinned release binary.
   if ! need cloud-provider-kind; then
@@ -148,7 +184,6 @@ install_ubuntu() {
   need aws    || echo ">> WARN: install AWS CLI v2 — https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
   need gcloud || echo ">> WARN: install Google Cloud SDK — https://cloud.google.com/sdk/docs/install"
 
-  echo ">> NOTE: a container engine (Docker or Podman) must be installed and running separately on Ubuntu."
   echo ">> NOTE: the full observability stack (task 5) needs a lot of RAM. On macOS set Docker"
   echo "         Desktop memory to >=16 GiB; on Ubuntu the engine uses host RAM directly, so run"
   echo "         on a host with >=16 GiB (an 8 GiB host is too small for LGTM + Jaeger + kind)."
@@ -161,4 +196,4 @@ case "$(uname -s)" in
 esac
 
 echo ">> toolchain status:"
-for t in docker kind kubectl helm helmfile cloud-provider-kind kubectl-cost ko terraform tflint eksctl aws gcloud; do printf "   %-20s %s\n" "$t" "$(command -v "$t" || echo MISSING)"; done
+for t in docker go kind kubectl helm helmfile cloud-provider-kind kubectl-cost ko terraform tflint eksctl aws gcloud; do printf "   %-20s %s\n" "$t" "$(command -v "$t" || echo MISSING)"; done

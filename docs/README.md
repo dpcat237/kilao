@@ -49,6 +49,7 @@ Narrative walkthroughs of each system leg, each with a `make <x>-demo` you can r
 - [Serverless](serverless.md) — Knative Serving (echo) + Eventing (order-receipt) + always-on twin.
 - [Tier-1 patterns](tier1-patterns.md) — GitOps (ArgoCD), External Secrets, circuit-breaker resilience.
 - [Tier-2 patterns](tier2-patterns.md) — saga orchestration, transactional outbox, rate limiting.
+- [Cross-platform parity](cross-platform.md) — macOS vs Ubuntu 26.04 bootstrap differences.
 
 ## Reference
 
